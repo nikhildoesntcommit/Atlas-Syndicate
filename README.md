@@ -2,7 +2,7 @@
 
 **Drill and refine on your planets, route what you dig between them, turn the output into an army, and take the galaxy while five AI rivals try to take it from you.**
 
-A pixel-art strategy game for the browser. 25–30 minute sessions. No install, no dependencies: open `index.html`.
+A pixel-art strategy game for the browser. No install, no dependencies: open `index.html`.
 
 **Play:** https://nikhildoesntcommit.github.io/Atlas-Syndicate/
 
@@ -64,40 +64,11 @@ All five run **the same code** (`js/sim/ai/brain.js`); a personality is just a s
 
 **`?aidebug`** overlays each rival's current plan (target, staging system, strength needed vs gathered), its stocks and income, and its last ten decisions with their scores. D hides it.
 
-## Verification
-
-Measured, not claimed: [`docs/verification.md`](docs/verification.md) has every number (AI tournament with a coalition A/B, the average-player test, economy sanity, fuzzing, determinism and the browser test), including the targets that were missed.
-
-```
-node tests/run-headless.js              # everything (about 15 minutes on a laptop)
-node tests/run-headless.js tournament   # 210 all-AI games + the same games with coalitions off
-node tests/run-headless.js player       # scripted average player on Easy / Normal / Hard
-node tests/run-headless.js economy      # 50 seeds: production matches claims, no long idling, every resource used
-node tests/run-headless.js fuzz         # random player actions incl. drilling, conveyors, ports
-node tests/run-headless.js replay       # same seed + same actions = identical state; save/resume identical
-open tests/selftest.html                # the rule checks in a browser (also ?selftest=1)
-node tests/browser-test.js --size 1366x768 --shots docs   # headless browser run (needs: npm i -D playwright)
-```
-
-## Presentation helpers
-
-- `?demo` — attract mode: opens in the galaxy on a battle, then cuts into a busy planet. `?demo&from=600` starts 10 minutes in.
-- `?aidebug` — the AI debug overlay (combine with `?demo`).
-- `?seed=12345` — a specific galaxy. `?code=...` — a share code from an end report (seed and difficulty).
-- **F9** (hidden) — the AI plays your side until 15:00, then hands it back.
-- `?speed=4` — run the simulation faster.
 
 ## Running locally
 
 Double-click `index.html`. Classic `<script>` files and one global namespace (`AS`): no modules, no build step, no CDNs, no downloaded assets. Every sprite, both pixel fonts and all sound and music are generated in code. A local web server works too (`python3 -m http.server`).
 
-## Publishing on GitHub Pages
-
-1. Push to `main` on GitHub.
-2. Settings → Pages → Source: **GitHub Actions**.
-3. `.github/workflows/pages.yml` runs the self-test, determinism and fuzz checks, then publishes `index.html`, `favicon.svg`, `css/` and `js/` (`.nojekyll` included). The site appears at `https://<user>.github.io/Atlas-Syndicate/`.
-
-Each deploy stamps the commit into every script and stylesheet URL (`?v=<commit>`), so browsers always load the new version instead of a cached one.
 
 ## Repository
 
@@ -116,10 +87,8 @@ tests/              run-headless.js average-player.js browser-test.js selftest.h
 docs/               screenshots, verification.md
 ```
 
-## What changed from v5
 
-v5's building side didn't feel like building: supply lines between orbiting planets were abstract. v6 replaces it with a hands-on planet view. Removed: in-system supply lines, stations and freighters; the ORE/ENERGY/FOOD factory economy; corporations; drafted cards. New: planet cross-sections with visible deposits, drilling around hard rock and barriers, conveyors, ports and pathways; four resources that each matter (credits, alloy, fuel, food); fuel and rations for armies; the upgrade shop; real coalitions; the 18:00 capital endgame; symmetric, fair starts; status lights and reasons on everything; one warning at a time; the UI scale setting; `?aidebug`. Kept: the galaxy, military, visual identity, procedural audio and the tech base.
 
 ## AI tools used
 
-Designed by the author; implemented, tested and tuned with **Claude Code** (Anthropic's coding agent, model Claude Opus 5.5), including the headless AI tournament used to balance the rivals.
+Designed by the author; developed with Claude Code, Gemini, Manus AI, and Codex.
