@@ -77,7 +77,7 @@
       const want = Math.max(t * safety * (s.capital === f.id ? 1.25 : 1), base);
       V.deficit[s.id] = Math.max(0, want - def);
       V.keep[s.id] = Math.max(early ? P.minGar : 0, want * 0.9);
-      V.excess[s.id] = Math.max(0, S.sysPower(run, s) - V.keep[s.id]);
+      V.excess[s.id] = Math.max(0, S.garPower(run, s) - Math.max(0, V.keep[s.id] - S.shield(run, s)));
     }
     return V;
   }
@@ -394,7 +394,7 @@
     return g;
   }
   function sendFrom(run, f, from, to, power) {
-    const gs = S.sysPower(run, from);
+    const gs = S.garPower(run, from);
     if (gs <= 0 || power <= 0) return false;
     return S.act(run, f.id, 'move', { from: from.id, to: to.id, frac: U.clamp(power / gs, 0.05, 1) }).ok;
   }
@@ -486,7 +486,7 @@
       if (avail < pl.need && run.t >= C.game.protect - 20) {   // top the staging system up from the shop
         const spend = buyPower(run, f, P, fc, stage, pl.need - avail + 1, milBudget, 'FOR ' + x.name);
         budget -= spend;
-        if (spend) { V.excess[stage.id] = Math.max(0, S.sysPower(run, stage) - V.keep[stage.id]); avail = src.reduce((a, s) => a + (V.excess[s.id] || 0), 0); }
+        if (spend) { V.excess[stage.id] = Math.max(0, S.garPower(run, stage) - Math.max(0, V.keep[stage.id] - S.shield(run, stage))); avail = src.reduce((a, s) => a + (V.excess[s.id] || 0), 0); }
       }
       pl.have = Math.round(avail);
       if (avail >= pl.need && run.t >= C.game.protect) {

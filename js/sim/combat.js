@@ -114,7 +114,8 @@
     }
     s.lastBattle = run.t;
     const win = A > D + 1e-9;
-    const lostA = win ? D : A, lostD = win ? D : A;
+    const Dg = S.garPower(run, s);   // units only: the shield absorbs the first blows and never dies
+    const lostA = win ? D : A, lostD = win ? Dg : Math.min(Dg, Math.max(0, A - S.shield(run, s)));
     af.stats.lost += lostA; af.stats.killed += lostD;
     if (df) { df.stats.lost += lostD; df.stats.killed += lostA; }
     run.battleLog.push({ t: Math.round(run.t), sys: s.id, att: a.owner, def: prev, size: Math.round(A + D), att0: Math.round(A), def0: Math.round(D), winner: win ? a.owner : prev, capital: wasCapital, lead });

@@ -4,7 +4,7 @@
 (function (AS) {
   'use strict';
 
-  AS.VERSION = '7.1.0';
+  AS.VERSION = '7.2.0';
   AS.SAVE_VERSION = 7;
 
   AS.CONFIG = {
@@ -17,7 +17,8 @@
       protect: 240,          // 0:00-4:00: nobody may attack anybody
       cycle: 10,             // production, food and fuel settle every cycle (seconds)
       leaderShare: 0.35,     // a coalition forms against anyone holding this share of the galaxy
-      endgame: 1080,         // from 18:00 rivals go for each other's capitals
+      endgame: 1080,         // from 18:00 rivals go for each other's capitals, and capital shields fall
+      capitalShield: 25,     // every capital is defended by this much extra power until the endgame
       histEvery: 10,
     },
     coalition: { duration: 300, cooldown: 30, strikeFirst: 30, strikeEvery: 30, breakShare: 0.27 },
@@ -50,7 +51,6 @@
     neutral: { core: [55, 80], arm: [[30, 42], [18, 26]] },
     events: { first: 270, every: 240, jitter: 30, warn: 60 },
     history: { every: 10 },
-    selftest: { seed: 20261122 },
     save: { every: 10 },
   };
 

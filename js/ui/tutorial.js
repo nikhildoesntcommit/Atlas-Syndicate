@@ -30,18 +30,18 @@
     { text: 'CLICK YOUR HOME PLANET (WITH THE ARROW) TO OPEN IT.', done: run => inPlanet(run, 0), hl: run => nav(run, 0, null) },
     { text: 'THE GROUND IS ALONG THE BOTTOM. CLICK A + SLOT ON THE SURFACE, THEN GOLD MINE IN THE BUILD LIST (TOP LEFT).', done: run => !!find(planet0(run), 'goldmine'), want: 'goldmine', hl: run => nav(run, 0, H(run, 0, { kind: 'slot', slot: freeSlot(run, planet0(run)) })) },
     { text: 'DRAG DOWN FROM THE GOLD MINE TO THE BRIGHT GOLD DEPOSIT TO DRILL. THE PRICE SHOWS AS YOU DRAG.', done: run => { const m = find(planet0(run), 'goldmine'); return m && !!m.drill; }, hl: run => nav(run, 0, H(run, 0, { kind: 'deposit', dep: shallow(planet0(run), 'gold').id })) },
-    { text: 'GOLD ARRIVES EVERY CYCLE (10 S). WHEN IT DOES, CLICK SELL GOLD (LEFT PANEL, ECONOMY) TO TURN IT INTO MONEY.', done: run => run.factions[0].stats.sold > 0, want: 'sell' },
+    { text: 'GOLD ARRIVES EVERY CYCLE (10 S). WHEN IT DOES, CLICK SELL IN THE ECONOMY PANEL (LEFT), OR TURN ON AUTO.', done: run => run.factions[0].stats.sold > 0, want: 'sell' },
     { text: 'YOUR WORKERS NEED FOOD. BUILD AN ICE DRILL IN ANOTHER SLOT AND DRAG DOWN FROM IT TO THE PALE BLUE ICE.', done: run => { const d = find(planet0(run), 'icedrill'); return d && !!d.drill; }, want: 'icedrill',
       hl: run => { const p = planet0(run), d = find(p, 'icedrill'); return nav(run, 0, !d ? H(run, 0, { kind: 'slot', slot: freeSlot(run, p) }) : H(run, 0, { kind: 'deposit', dep: shallow(p, 'ice').id })); } },
     { text: 'BUILD A WATER PLANT, THEN DRAG THE ICE DRILL ACROSS ONTO IT: A CONVEYOR. ICE BECOMES WATER.', done: run => homeFlow(run).out.water > 0, want: 'water',
       hl: run => { const p = planet0(run), d = find(p, 'icedrill'); return nav(run, 0, !find(p, 'water') ? H(run, 0, { kind: 'slot', slot: freeSlot(run, p) }) : d ? H(run, 0, { kind: 'bld', bld: d.id }) : null); } },
     { text: 'NOW A GREENHOUSE: IT DRINKS WATER FROM YOUR STOCK AND GROWS FOOD. NO CONVEYOR NEEDED.', done: run => anyBld(run, 'greenhouse') || anyBld(run, 'livestock'), want: ['greenhouse', 'livestock'],
       hl: run => nav(run, 0, H(run, 0, { kind: 'slot', slot: freeSlot(run, planet0(run)) })) },
-    { text: 'YOU HAVE NO MILITARY. OPEN THE SHOP (TOP RIGHT) AND BUY SOME SPACE SHIPS OR A DESTROYER FOR YOUR HOME.', done: run => S.militaryPower(run, 0) >= 5, want: 'units' },
+    { text: 'YOUR CAPITAL\'S SHIELD STOPS SMALL RAIDS, BUT RIVALS WILL OUTGROW IT. OPEN THE SHOP (TOP RIGHT) AND BUY SHIPS OR A DESTROYER.', done: run => S.militaryPower(run, 0) >= 5, want: 'units' },
     { text: 'YOUR MILITARY BURNS FUEL. ON THE GAS GIANT (PLANET III): A FUEL PUMP DRILLED TO THE DARK CRUDE, A REFINERY, AND A CONVEYOR BETWEEN THEM.', done: run => homeFlow(run).out.fuel > 0, want: ['pump', 'refinery'],
       hl: run => { const p = home(run).planets[2], pm = find(p, 'pump'); return nav(run, 2, !pm ? H(run, 2, { kind: 'slot', slot: freeSlot(run, p) }) : !pm.drill ? H(run, 2, { kind: 'deposit', dep: shallow(p, 'fuel').id }) : !find(p, 'refinery') ? H(run, 2, { kind: 'slot', slot: freeSlot(run, p) }) : H(run, 2, { kind: 'bld', bld: pm.id })); } },
     { text: 'MACHINES NEVER WEAR OUT, BUT THEY CAN BE UPGRADED. CLICK ANY BUILDING AND UPGRADE IT (+50%).', done: run => home(run).planets.some(p => p.blds.some(b => b.lvl >= 2)), want: 'upgrade' },
-    { text: 'ATTACKS OPEN AT 4:00. DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR TO ATTACK: THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE. WATCH NOTIFICATIONS (LEFT) FOR THREATS.', done: (run, st) => st.t > 12, end: true },
+    { text: 'ATTACKS OPEN AT 4:00. DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR TO ATTACK: THE BIGGER POWER WINS. MORE GOLD MINES MEAN A BIGGER ARMY. GOOD LUCK!', done: (run, st) => st.t > 12, end: true },
   ];
 
   Tu.start = function () { Tu.st = { step: 0, t: 0 }; };

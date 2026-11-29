@@ -160,8 +160,12 @@
   S.rawPower = u => (u ? (u.ship || 0) * AS.UNITS.ship.power + (u.destroyer || 0) * AS.UNITS.destroyer.power + (u.cannon || 0) * AS.UNITS.cannon.power : 0);
   S.unitCount = u => (u ? (u.ship || 0) + (u.destroyer || 0) + (u.cannon || 0) : 0);
   S.fuelEff = (run, owner) => (owner >= 0 ? run.factions[owner].fuelEff : 1);
-  /** Power of a system's garrison (independents need no fuel). */
-  S.sysPower = (run, s) => S.rawPower(s.gar) * S.fuelEff(run, s.owner);
+  /** Power of a system's garrison alone (independents need no fuel). Only these units can be sent away. */
+  S.garPower = (run, s) => S.rawPower(s.gar) * S.fuelEff(run, s.owner);
+  /** A capital's planetary shield: fixed extra defence until the 18:00 endgame. It never moves and never dies. */
+  S.shield = (run, s) => (s.owner >= 0 && s.capital === s.owner && run.t < C.game.endgame ? C.game.capitalShield : 0);
+  /** Everything an attacker has to beat: the garrison plus any shield. */
+  S.sysPower = (run, s) => S.garPower(run, s) + S.shield(run, s);
   S.armyPower = (run, a) => S.rawPower(a.units) * S.fuelEff(run, a.owner);
   /** Everything a faction has: garrisons plus armies on the move. */
   S.militaryUnits = function (run, fid) {

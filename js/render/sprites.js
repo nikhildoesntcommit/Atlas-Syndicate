@@ -246,7 +246,7 @@
 
   /** Freighter: hull plus up to three cargo pods in the colour of the resource it carries. */
   Spr.drawFreighter = function (ctx, x, y, flip, frame, col, pods) {
-    ctx.drawImage(Spr.hull[frame][flip], x, y);
+    ctx.drawImage(Spr.hull[frame & 1][flip ? 1 : 0], x, y);
     for (let i = 0; i < (pods || 0); i++) {
       const px = flip ? x + 16 - 1 - (4 + i * 3) - 1 : x + 4 + i * 3;
       ctx.fillStyle = PAL[col]; ctx.fillRect(px, y + 2, 2, 3);

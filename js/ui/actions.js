@@ -8,7 +8,7 @@
   const Act = AS.Act = {};
 
   /* ---------- settings ---------- */
-  const DEFAULTS = { uiScale: 0, shake: true, tips: true, music: 0.6, sfx: 0.8, mute: false, tipsSet: false, panelOpen: true };
+  const DEFAULTS = { uiScale: 0, shake: true, tips: true, music: 0.6, sfx: 0.8, mute: false, tipsSet: false, panelOpen: true, autoSell: false };
   Act.loadSettings = function () {
     const s = Object.assign({}, DEFAULTS, Store.get('settings', {}) || {});
     if (!s.uiScale) s.uiScale = G.defaultUiScale();
@@ -108,8 +108,20 @@
   };
   Act.trade = function (res, qty) {
     const r = Act.doIt('trade', { res, qty });
-    if (r.ok) G.showToast((r.qty < 0 ? 'SOLD ' + -r.qty + ' ' + AS.STOCK[res].name + ' FOR $' + Math.round(r.money) : 'BOUGHT ' + r.qty + ' ' + AS.STOCK[res].name + ' FOR $' + Math.round(-r.money)), r.qty < 0 ? 22 : 13);
+    if (r.ok) G.showToast((r.qty < 0 ? 'SOLD ' + -r.qty + ' ' + AS.STOCK[res].name + ' FOR $' + Math.round(r.money) + (res === 'gold' && !G.settings.autoSell ? '. TIP: TURN ON AUTO-SELL' : '') : 'BOUGHT ' + r.qty + ' ' + AS.STOCK[res].name + ' FOR $' + Math.round(-r.money)), r.qty < 0 ? 22 : 13);
     return r;
+  };
+  /** Sells every whole unit of gold, quietly: a floating +$ on the money counter instead of a toast. */
+  Act.autoSell = function (run) {
+    const g = Math.floor(run.factions[0].gold);
+    if (g < 1) return;
+    const r = S.act(run, 0, 'trade', { res: 'gold', qty: -g });
+    if (r.ok) { run.fx.length = 0; AS.FX.float('screen', 30, 24, '+$' + Math.round(r.money), 31, 1.4, true); AS.Sfx.play('buy'); }
+  };
+  Act.toggleAutoSell = function () {
+    G.settings.autoSell = !G.settings.autoSell; Act.saveSettings(); AS.Sfx.play('click');
+    G.showToast(G.settings.autoSell ? 'AUTO-SELL ON: GOLD IS SOLD EVERY CYCLE' : 'AUTO-SELL OFF: GOLD STAYS IN YOUR STOCK', 13);
+    if (G.settings.autoSell && G.run) Act.autoSell(G.run);
   };
   Act.sellAllGold = function () { const g = Math.floor(G.run.factions[0].gold); if (g >= 1) Act.trade('gold', -g); else Act.fail({ reason: 'nothing' }); };
   Act.buyUnits = function (sysId, kind, n) {

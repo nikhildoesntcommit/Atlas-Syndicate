@@ -29,16 +29,22 @@
   H.unitsText = u => AS.UNIT_KEYS.filter(k => u[k]).map(k => u[k] + ' ' + (u[k] === 1 ? AS.UNITS[k].name : AS.UNITS[k].short)).join(', ') || 'NO UNITS';
 
   /* ================= TOP BAR ================= */
+  G.stockSeen = {}; G.stockPulse = {};
   H.drawTop = function (ctx, run, interactive) {
     const W = G.W, f = run.factions[0], fc = G.forecast;
+    for (const k in G.stockPulse) G.stockPulse[k] -= G.lastDt || 0;
     D.rect(ctx, 0, 0, W, G.HUD_H - 2, 1); D.rect(ctx, 0, G.HUD_H - 2, W, 1, 3); D.rect(ctx, 0, G.HUD_H - 1, W, 1, 0);
     const narrow = W < 600;
     let x = 3;
     for (const k of AS.STOCK_KEYS) {
       const v = k === 'money' ? G.disp.money : f[k], st = AS.STOCK[k];
-      ctx.drawImage(AS.Spr.goods[k], x, 6);
+      const prev = G.stockSeen[k];
+      if (prev !== undefined && f[k] - prev >= 0.5) G.stockPulse[k] = 0.6;
+      G.stockSeen[k] = f[k];
+      const pulse = G.stockPulse[k] > 0;
+      ctx.drawImage(AS.Spr.goods[k], x, pulse ? 5 : 6);
       const txt = (k === 'money' ? '$' : '') + U.fmtNum(Math.max(0, v));
-      TB(ctx, txt, x + 7, 4, st.col);
+      TB(ctx, txt, x + 7, pulse && G.stockPulse[k] > 0.45 ? 3 : 4, pulse ? 31 : st.col);
       let w = 9 + D.tw(txt, true);
       const short = fc && fc.warn.some(q => q.res === k);
       if (fc && k !== 'money' && !narrow) {
@@ -349,7 +355,9 @@
     ctx.drawImage(AS.Spr.icons.power, x, y + 1);
     TBn(ctx, k.exact ? 'POWER ' + k.v : 'POWER ' + k.text + ' (FAR)', x + 8, y, k.exact ? 17 : 5);
     if (own && f.fuelEff < 0.999) TS(ctx, Math.round(f.fuelEff * 100) + '% FUEL', x + w, y + 1, 17, 'right');
-    P.tip(x, y - 1, w, 9, k.exact ? 'POWER = SHIPS x1 + DESTROYERS x5 + CANNONS x10' + (s.owner >= 0 ? ', TIMES THE OWNER\'S FUEL EFFICIENCY' : '') + '. AN ATTACK WINS IF IT IS BIGGER; THE WINNER KEEPS THE DIFFERENCE.' : 'TOO FAR TO SEE EXACT NUMBERS: S UNDER 15, M UNDER 40, L 40 AND UP.');
+    const sh = S.shield(run, s);
+    if (sh > 0) { y += 9; TS(ctx, 'INCLUDES CAPITAL SHIELD ' + sh + ' UNTIL 18:00', x + 8, y, 26); }
+    P.tip(x, y - 1, w, 9, k.exact ? 'POWER = SHIPS x1 + DESTROYERS x5 + CANNONS x10' + (s.owner >= 0 ? ', TIMES THE OWNER\'S FUEL EFFICIENCY' : '') + '. AN ATTACK WINS IF IT IS BIGGER; THE WINNER KEEPS THE DIFFERENCE.' + (sh ? ' A CAPITAL SHIELD ADDS ' + sh + ' DEFENCE UNTIL THE 18:00 ENDGAME; IT CANNOT BE SENT AWAY.' : '') : 'TOO FAR TO SEE EXACT NUMBERS: S UNDER 15, M UNDER 40, L 40 AND UP.');
     y += 9;
     if (k.exact) {
       let ux = x;
@@ -411,9 +419,10 @@
       y += 9;
     }
     y += 1;
-    const g = Math.floor(f.gold), bw = Math.floor((w - 2) / 2);
-    P.btn(x, y, bw, 13, g ? 'SELL GOLD' : 'NO GOLD', () => Act().sellAllGold(), { disabled: g < 1, primary: g >= 1 && AS.Tutorial && AS.Tutorial.want('sell'), tip: g ? 'SELL ALL ' + g + ' GOLD FOR ' + money(g * S.price(run, 'gold')) + '.' : 'BUILD A GOLD MINE AND DRILL IT TO A GOLD DEPOSIT.' });
-    P.btn(x + bw + 2, y, w - bw - 2, 13, 'MARKET', () => Act().openShop(-1, 'market'), { tip: 'BUY AND SELL GOLD, WATER, FOOD AND FUEL AT FIXED PRICES.' });
+    const g = Math.floor(f.gold), bw = Math.floor((w - 4) / 3), auto = G.settings.autoSell;
+    P.btn(x, y, bw, 13, g ? 'SELL' : 'NO GOLD', () => Act().sellAllGold(), { disabled: g < 1, primary: g >= 1 && AS.Tutorial && AS.Tutorial.want('sell'), big: false, tip: g ? 'SELL ALL ' + g + ' GOLD FOR ' + money(g * S.price(run, 'gold')) + '.' : 'BUILD A GOLD MINE AND DRILL IT TO A GOLD DEPOSIT.' });
+    P.btn(x + bw + 2, y, bw, 13, auto ? 'AUTO: ON' : 'AUTO: OFF', () => Act().toggleAutoSell(), { active: auto, big: false, tip: 'AUTO-SELL: SELL ALL YOUR GOLD EVERY CYCLE. TURN IT OFF TO HOARD GOLD FOR A GOLD RUSH (+50% PRICE).' });
+    P.btn(x + 2 * bw + 4, y, w - 2 * bw - 4, 13, 'MARKET', () => Act().openShop(-1, 'market'), { big: false, tip: 'BUY AND SELL GOLD, WATER, FOOD AND FUEL AT FIXED PRICES.' });
     return y + 16;
   }
 
@@ -451,7 +460,8 @@
       const txt = empty ? 'NOTHING TO SEND' : r.win ? 'YOU WIN AND KEEP ' + Math.round(r.left) + ' POWER' : 'YOU LOSE: THEY KEEP ' + Math.round(r.left);
       TB(ctx, Math.round(r.att) + ' VS ' + Math.round(r.def), x + 6, y + 46, 31);
       TBn(ctx, txt, x + 12 + D.tw(Math.round(r.att) + ' VS ' + Math.round(r.def), true), y + 46, r.win && !empty ? 22 : 17);
-      TS(ctx, 'THE SMALLER POWER IS WIPED OUT. ARRIVES IN ~' + Math.round(eta) + ' S: THEY MAY REINFORCE.', x + 6, y + 58, 5);
+      const sh = S.shield(run, to);
+      TS(ctx, (sh ? 'INCLUDES THEIR CAPITAL SHIELD ' + sh + '. ' : 'THE SMALLER POWER IS WIPED OUT. ') + 'ARRIVES IN ~' + Math.round(eta) + ' S.', x + 6, y + 58, sh ? 26 : 5);
       G.tip(x, y + 44, w, 20, 'NO DICE: THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE. THIS IS THE RESULT IF NOTHING CHANGES BEFORE YOU ARRIVE.');
       const blocked = run.t < C.game.protect ? 'ATTACKS OPEN AT 4:00.' : S.truceBlocks(run, 0, to.owner) ? 'COALITION TRUCE: ONLY THE LEADER MAY BE ATTACKED.' : '';
       G.button(ctx, x + 6, y + h - 18, 76, 14, 'ATTACK', () => Act().sendOrder(), { primary: r.win && !blocked && !empty, disabled: !!blocked || empty, tip: blocked || (r.win ? 'CAPTURE IT. ITS BUILDINGS AND WORKERS BECOME YOURS.' : 'YOU WOULD LOSE EVERYTHING YOU SEND. SEND MORE, OR BUY MORE FIRST.') });

@@ -184,8 +184,10 @@
         G.acc += dt * G.urlSpeed * G.speed;
         let n = 0;
         while (G.acc >= C.sim.step && n < C.sim.maxStepsPerFrame) {
+          const cyc = run.cycleN;
           S.step(run, C.sim.step);
           n++; G.acc -= C.sim.step;
+          if (run.cycleN !== cyc && G.settings.autoSell) Act.autoSell(run);
           AS.FX.consume(run, true);
           if (run.over) { G.acc = 0; break; }
           if (G.view !== 'galaxy' && run.systems[G.sysId].owner !== 0) { G.view = 'galaxy'; G.sel = null; G.showToast('SYSTEM LOST', 17); }
@@ -212,6 +214,7 @@
   }
 
   function render(dt) {
+    G.lastDt = dt;
     const ctx = G.ctx;
     if (!ctx || !AS.Spr.ready) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -248,7 +251,6 @@
         ctx.save(); ctx.translate(sx, sy);
         const s = run.systems[G.sysId];
         AS.PlanetView.draw(ctx, run, s, G.planet, G.time, interactive);
-        AS.FX.drawFloats(ctx, 'screen');
         ctx.restore();
       }
       if (!menu && run.phase === 'play') {
@@ -256,11 +258,12 @@
         if (interactive && G.view === 'galaxy') AS.HUD.drawOrder(ctx, run);
         if (G.mode === 'play') AS.HUD.drawPanel(ctx, run, interactive);
         AS.HUD.drawTop(ctx, run, interactive);
+        AS.FX.drawFloats(ctx, 'screen');
         AS.HUD.drawBottom(ctx, run);
         AS.HUD.drawNotices(ctx, dt);
         AS.Tutorial.draw(ctx);
         AS.Debug.draw(ctx, run);
-        if (G.paused && !G.screen && G.mode === 'play') overlayText(ctx, 'PAUSED', 'SPACE OR 1X TO RESUME - ORDERS STILL WORK');
+        if (G.paused && !G.screen && G.mode === 'play') pausedStrip(ctx);
         if (G.ff) overlayText(ctx, 'FAST FORWARD >>', 'THE AI PLAYS YOUR SIDE UNTIL 15:00   ' + U.fmtTime(G.ff.run.t));
         if (G.mode === 'attract' && Math.floor(G.time) % 4 < 3) D.text(ctx, 'DEMO - AI PLAYING', G.W - 6, G.mapBottom() - 11, 13, { align: 'right', big: true });
       } else if (!menu) {
@@ -277,6 +280,16 @@
     if (G.flash > 0) { ctx.fillStyle = 'rgba(232,226,207,' + (G.flash * 0.7).toFixed(3) + ')'; ctx.fillRect(0, 0, G.W, G.H); }
     AS.Screens.draw(ctx, dt);
     G.drawTooltip(ctx, dt);
+  }
+  /** A slim banner along the top of the map: pausing is for planning, so it must never hide the map or an order. */
+  function pausedStrip(ctx) {
+    const t = 'PAUSED', sub = 'SPACE OR 1X TO RESUME - ORDERS STILL WORK';
+    const w = D.tw(t, true) + D.tw(sub) + 30, x = Math.round((G.mapLeft() + G.W) / 2 - w / 2), y = G.HUD_H + 3;
+    D.rect(ctx, x + 2, y + 2, w, 14, 0);
+    D.frame(ctx, x, y, w, 14, 1, 13);
+    D.hazard(ctx, x + 1, y + 1, 4, 12, 13, G.time * 6); D.hazard(ctx, x + w - 5, y + 1, 4, 12, 13, G.time * 6);
+    D.text(ctx, t, x + 10, y + 4, 13, { big: true, shadow: false });
+    D.text(ctx, sub, x + 16 + D.tw(t, true), y + 5, 6, { shadow: false });
   }
   function overlayText(ctx, a, b) {
     const y = Math.round((G.HUD_H + G.mapBottom()) / 2) - 14;
@@ -300,7 +313,6 @@
   Main.boot = function () {
     let q;
     try { q = new URLSearchParams(location.search); } catch (e) { q = { get: () => null, has: () => false }; }
-    if (q.get('selftest') === '1') { location.href = 'tests/selftest.html'; return; }
     const sp = parseFloat(q.get('speed'));
     G.urlSpeed = Number.isFinite(sp) ? U.clamp(sp, 0.25, C.sim.maxUrlSpeed) : 1;
     G.canvas = document.getElementById('screen');

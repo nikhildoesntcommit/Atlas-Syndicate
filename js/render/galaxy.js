@@ -237,9 +237,11 @@
       const nc = own === me ? 13 : sel || hov ? 7 : 5;
       if (G.cam.zr >= 1) TS(ctx, s.name, x, y + 4, nc, 'center');
       if (homePick && cands.indexOf(s.id) >= 0) {
-        const r = 8 + Math.floor(time * 4) % 3;
-        for (let i = 0; i < 16; i++) { const a = i / 16 * TAU + time; D.rect(ctx, Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r * 0.7), 1, 1, (i % 4) < 2 ? 13 : 0); }
-        if (hov) T(ctx, 'CLICK TO MAKE THIS YOUR HOME', x, y - 24, 13, { align: 'center' });
+        const r = (hov ? 13 : 10) + Math.floor(time * 4) % 3;
+        for (let i = 0; i < 24; i++) { const a = i / 24 * TAU + time; D.rect(ctx, Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r * 0.7), hov ? 2 : 1, 1, (i % 4) < 2 ? 13 : hov ? 14 : 0); }
+        const by = y - 22 + Math.round(Math.sin(time * 4 + s.id) * 1.5);
+        if (hov) { const tw = D.tw('MAKE THIS YOUR HOME', true) + 8; D.frame(ctx, Math.round(x - tw / 2), by - 3, tw, 11, 2, 13); T(ctx, 'MAKE THIS YOUR HOME', x, by - 1, 14, { align: 'center', big: true, shadow: false }); }
+        else T(ctx, 'HOME?', x, by, 13, { align: 'center' });
       }
       if (interactive) G.tip(px - 2, py - 2, w + 4, 20, Gal.tipFor(run, s));
     }
@@ -260,7 +262,7 @@
     const o = s.owner >= 0 ? run.factions[s.owner] : null;
     let t = s.name + ': ' + (o ? o.name + (o.id === 0 ? '' : ' (' + AS.PERS_NAMES[o.pers] + ')') : 'INDEPENDENT') + '. ';
     t += k.exact ? 'POWER ' + k.v + ' (' + AS.HUD.unitsText(s.gar) + '). ' : 'SIZE BAND ' + k.text + ' (S UNDER 15, M UNDER 40, L 40+): TOO FAR TO SEE EXACT NUMBERS. ';
-    if (s.capital >= 0 && s.capital === s.owner) t += 'CAPITAL: TAKE IT TO ELIMINATE THEM. ';
+    if (s.capital >= 0 && s.capital === s.owner) t += 'CAPITAL: TAKE IT TO ELIMINATE THEM. ' + (S.shield(run, s) ? 'ITS SHIELD ADDS ' + S.shield(run, s) + ' DEFENCE UNTIL 18:00. ' : '');
     if (run.coalition && s.owner === run.coalition.target) t += 'COALITION TARGET. ';
     if (s.owner === 0) t += 'CLICK TO OPEN. DRAG TO A NEIGHBOUR TO MOVE OR ATTACK.';
     else t += 'CLICK FOR DETAILS.';

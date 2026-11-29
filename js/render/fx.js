@@ -32,7 +32,7 @@
       if (f.view !== view) continue;
       const k = 1 - f.t / f.max;
       let x = f.x, y = f.y - k * 12;
-      if (view === 'galaxy') { const p = G.toScreen(f.x, f.y); x = p.x; y = p.y - 18 - k * 10; }
+      if (view === 'galaxy') { const p = G.toScreen(f.x, f.y); x = p.x; y = p.y - 26 - k * 10; }
       if (view === 'screen') { y = f.y - k * 6; }
       if (k > 0.75 && Math.floor(f.t * 20) % 2) continue;
       AS.Draw.text(ctx, f.text, Math.round(x), Math.round(y), f.col, { align: 'center', big: f.big });
@@ -117,7 +117,7 @@
         case 'warn': if (e.fid === 0) snd(e.kind === 'inc' ? 'alarm' : 'warning'); break;
         case 'eventWarn': snd('notice'); break;
         case 'event': snd('event'); if (live) FX.shake(0.3); break;
-        case 'endgame': snd('alarm'); if (live) G.notices.push({ title: '18:00 ENDGAME', text: 'RIVALS GO FOR THE CAPITALS', t: 6, max: 6 }); break;
+        case 'endgame': snd('alarm'); if (live) G.notices.push({ title: '18:00 ENDGAME', text: 'SHIELDS DOWN: CAPITALS EXPOSED', t: 6, max: 6 }); break;
         case 'over': break;
       }
     }

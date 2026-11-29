@@ -132,7 +132,7 @@
     for (const s of run.systems) {
       if (!vis[s.id] || s.owner === fid) continue;
       const w = run.watch[s.id] = run.watch[s.id] || [];
-      const v = Math.round(S.sysPower(run, s));
+      const v = Math.round(S.garPower(run, s));   // what could march: a capital's shield never moves
       w.push([run.t, v, s.owner]);
       while (w.length && w[0][0] < run.t - 40) w.shift();
       if (s.owner < 0) continue;
@@ -180,8 +180,8 @@
 
   /* ---------- end of game ---------- */
   S.standings = function (run) {
-    return run.factions.map(f => ({ id: f.id, systems: S.ownCount(run, f.id), army: Math.round(S.militaryPower(run, f.id)), alive: f.alive }))
-      .sort((a, b) => b.systems - a.systems || b.army - a.army || a.id - b.id);
+    return run.factions.map(f => ({ id: f.id, systems: S.ownCount(run, f.id), army: Math.round(S.militaryPower(run, f.id)), alive: f.alive, out: f.alive ? Infinity : f.outAt }))
+      .sort((a, b) => (b.alive - a.alive) || b.systems - a.systems || b.army - a.army || b.out - a.out || a.id - b.id);
   };
   function finish(run, winner, reason, how) {
     run.over = true; run.winner = winner; run.overReason = reason; run.endT = run.t; run.endHow = how;
@@ -216,7 +216,7 @@
     run.cycleT += dt;
     if (run.cycleT >= C.game.cycle) { run.cycleT -= C.game.cycle; S.cycle(run); }
     S.stepEvents(run);
-    if (run.t >= C.game.endgame && run.t - dt < C.game.endgame) { run.fx.push({ type: 'endgame' }); S.logMoment(run, '18:00 ENDGAME: RIVALS GO FOR EACH OTHER\'S CAPITALS', 'warn', -1, true); }
+    if (run.t >= C.game.endgame && run.t - dt < C.game.endgame) { run.fx.push({ type: 'endgame' }); S.logMoment(run, '18:00 ENDGAME: CAPITAL SHIELDS ARE DOWN AND RIVALS GO FOR THE CAPITALS', 'warn', -1, true); }
     if (run.steps % 10 === 0) stepCoalition(run);
     for (const f of run.factions) if (f.alive && f.ai && run.t >= f.ai.next) S.AI.think(run, f);
     if (run.steps % 10 === 0) {

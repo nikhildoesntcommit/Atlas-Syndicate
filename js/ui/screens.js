@@ -206,20 +206,21 @@
     const p = panel(ctx, 500, 262, 'HOW TO PLAY');
     const L = [
       ['GOAL', 'ELIMINATE EVERY RIVAL, OR HOLD THE MOST SYSTEMS AT 30:00. LOSE YOUR CAPITAL AND YOU LOSE.'],
-      ['VIEWS', 'GALAXY > SYSTEM > PLANET. CLICK YOUR SYSTEM, THEN A PLANET. ESC GOES BACK. TAB HIDES THE LEFT PANEL.'],
-      ['BUILD', 'CLICK A + SLOT: THE BUILD LIST OPENS AT THE TOP OF THE LEFT PANEL. DRAG DOWN FROM AN EXTRACTOR TO DRILL.'],
-      ['GOLD', 'GOLD MINE > GOLD. SELL IT ON THE MARKET (SHOP, OR SELL GOLD IN THE PANEL) FOR MONEY. MONEY BUYS EVERYTHING.'],
-      ['FOOD', 'ICE DRILL > (CONVEYOR) > WATER PLANT = WATER. GREENHOUSE OR LIVESTOCK FARM: WATER > FOOD.'],
-      ['', 'EVERY BUILDING BRINGS 2 WORKERS WHO EAT FOOD. A SHORTAGE REDUCES OUTPUT FIRST; SUSTAINED HUNGER MAKES WORKERS LEAVE.'],
-      ['FUEL', 'FUEL PUMP > (CONVEYOR) > REFINERY = FUEL. YOUR MILITARY BURNS IT; SHORT OF FUEL IT LOSES POWER.'],
-      ['UPGRADE', 'MACHINES NEVER WEAR OUT. CLICK ONE AND UPGRADE IT (LEVEL 2, 3): +50% EACH.'],
-      ['MILITARY', 'YOU START WITH NONE. SHOP: SPACE SHIP = 1 POWER, DESTROYER = 5, ORBITAL STRIKE CANNON = 10.'],
-      ['WAR', 'DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR. THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE. NO DICE.'],
-      ['', 'NOBODY ATTACKS BEFORE 4:00. ANYONE AT 35% FACES A COALITION OF EVERYONE ELSE.'],
+      ['VIEWS', 'GALAXY > SYSTEM > PLANET. CLICK YOUR SYSTEM, THEN A PLANET. ESC OR RIGHT-CLICK GOES BACK.'],
+      ['BUILD', 'CLICK A + SLOT AND PICK FROM THE LIST (LEFT). DRAG DOWN FROM AN EXTRACTOR TO DRILL.'],
+      ['GOLD', 'GOLD MINE > GOLD > SELL IT FOR MONEY. TURN ON AUTO-SELL IN THE ECONOMY PANEL TO SKIP THE CLICKS.'],
+      ['FOOD', 'ICE DRILL > CONVEYOR > WATER PLANT = WATER. GREENHOUSE OR LIVESTOCK FARM: WATER > FOOD.'],
+      ['CREWS', 'EVERY BUILDING BRINGS 2 WORKERS WHO EAT. HUNGER CUTS OUTPUT FIRST, THEN WORKERS LEAVE.'],
+      ['FUEL', 'FUEL PUMP > CONVEYOR > REFINERY = FUEL. SHORT OF FUEL, YOUR MILITARY LOSES POWER.'],
+      ['UPGRADE', 'CLICK A BUILDING TO UPGRADE IT TO LEVEL 2 OR 3: +50% EACH. MACHINES NEVER WEAR OUT.'],
+      ['MILITARY', 'SHOP: SPACE SHIP = 1 POWER, DESTROYER = 5, ORBITAL STRIKE CANNON = 10.'],
+      ['WAR', 'DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR. THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE.'],
+      ['SHIELDS', 'NO ATTACKS BEFORE 4:00. CAPITALS HAVE A ' + C.game.capitalShield + '-POWER SHIELD UNTIL 18:00, THEN IT FALLS.'],
+      ['LEADER', 'WHOEVER HOLDS 35% OF THE GALAXY FACES A COALITION OF EVERYONE ELSE.'],
       ['KEYS', 'SPACE PAUSE  1 2 3 SPEED  ESC BACK  B SHOP  TAB PANEL  WASD PAN  Q/E ZOOM  T TIPS  M MUTE'],
       ['TOUCH', 'TAP = CLICK. DRAG = PAN, DRILL OR CONNECT. PINCH = ZOOM.'],
     ];
-    L.forEach(([h, t], i) => { const y = p.y + 26 + i * 16; if (h) T(ctx, h, p.x + 12, y, 12, { big: true }); TS(ctx, t, p.x + 70, y + 1, 7); });
+    L.forEach(([h, t], i) => { const y = p.y + 25 + i * 15; if (h) T(ctx, h, p.x + 12, y, 12, { big: true }); TS(ctx, t, p.x + 70, y + 1, 7); });
     backBtn(ctx, p);
   }
 
@@ -346,9 +347,9 @@
     let y = p.y + 30;
     T(ctx, 'RANK ' + ORD[place] + ' OF 6', lx, y, won ? 13 : 7, { big: true }); y += 12;
     const rows = [['SYSTEMS HELD (PEAK)', S.ownCount(run, 0) + ' (' + f.stats.peakSystems + ')'], ['CAPTURED / LOST', f.stats.captured + ' / ' + f.stats.systemsLost], ['BOUGHT', f.stats.bought], ['RIVALS ELIMINATED', f.stats.eliminated],
-      ['DEFENCES HELD', f.stats.defended], ['PEAK MILITARY POWER', f.stats.peakPower], ['POWER LOST / DESTROYED', Math.round(f.stats.lost) + ' / ' + Math.round(f.stats.killed)], ['WORKERS STARVED', f.stats.starved],
-      ['MARKET SALES', '$' + U.fmtInt(f.stats.sold)], ['SPENT ON MILITARY', '$' + U.fmtInt(f.stats.military)],
-      ['GOLD / FOOD / FUEL MADE', Math.round(f.stats.goldMade) + ' / ' + Math.round(f.stats.foodMade) + ' / ' + Math.round(f.stats.fuelMade)], ['DIFFICULTY', AS.DIFFICULTY[run.diff].name]];
+      ['DEFENCES HELD', f.stats.defended], ['PEAK MILITARY POWER', f.stats.peakPower], ['POWER LOST / DESTROYED', U.fmtNum(f.stats.lost) + ' / ' + U.fmtNum(f.stats.killed)], ['WORKERS STARVED', f.stats.starved],
+      ['MARKET SALES', '$' + U.fmtNum(f.stats.sold)], ['SPENT ON MILITARY', '$' + U.fmtNum(f.stats.military)],
+      ['GOLD/FOOD/FUEL MADE', U.fmtNum(f.stats.goldMade) + ' / ' + U.fmtNum(f.stats.foodMade) + ' / ' + U.fmtNum(f.stats.fuelMade)], ['DIFFICULTY', AS.DIFFICULTY[run.diff].name]];
     for (const [l, v] of rows) { TS(ctx, l, lx, y, 6); TS(ctx, v, lx + 160, y, 7, 'right'); y += 8; }
     y += 4;
     const code = U.makeCode(run.seed, run.diff);
