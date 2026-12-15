@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/actions.js
+/* ATLAS SYNDICATE v8 — sim/actions.js
    The single entry point for every order, used identically by the player's UI, every AI rival, the
    test bots and replays: S.act(run, factionId, name, args) -> {ok, reason}. Logged for replays. */
 (function (AS) {
@@ -6,7 +6,7 @@
 
   const S = AS.S;
 
-  S.ACTIONS = ['build', 'drill', 'connect', 'disconnect', 'demolish', 'upgrade', 'pathway', 'unpath', 'trade', 'units', 'move', 'buy'];
+  S.ACTIONS = ['build', 'drill', 'connect', 'disconnect', 'demolish', 'upgrade', 'pathway', 'unpath', 'trade', 'units', 'move', 'rally', 'buy', 'directive', 'govern'];
 
   S.act = function (run, fid, name, a) {
     a = a || {};
@@ -25,6 +25,9 @@
       case 'trade': res = S.trade(run, fid, a.res, a.qty); break;
       case 'units': res = S.buyUnits(run, fid, a.sys, a.kind, a.n); break;
       case 'move': res = S.sendArmy(run, fid, a.from, a.to, a.frac); break;
+      case 'rally': res = S.rally(run, fid, a.to); break;
+      case 'directive': res = S.takeDirective(run, fid, a.id); break;
+      case 'govern': res = S.setGovernor(run, fid, a.sys, a.on); break;
       case 'buy': res = S.buySystem(run, fid, a.sys); break;
       default: res = { ok: false, reason: 'unknown' };
     }

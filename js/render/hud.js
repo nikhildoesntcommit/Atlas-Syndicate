@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/hud.js
+/* ATLAS SYNDICATE v8 — render/hud.js
    Screen-space UI, in two bars:
      TOP BAR    the stockpile (money, gold, water, food, fuel), military power, clock, speed and controls.
      LEFT PANEL collapsible. From the top:
@@ -19,7 +19,7 @@
   const TBn = (ctx, s, x, y, col, align) => D.text(ctx, s, x, y, col, { shadow: false, big: true, align });
   const TS = (ctx, s, x, y, col, align) => D.text(ctx, s, x, y, col, { shadow: false, align });
   const Act = () => AS.Act;
-  const r1 = v => Math.round(v * 10) / 10;
+  const r1 = v => Math.round(v * 10) / 10, r2 = v => (v >= 10 ? Math.round(v) : Math.round(v * 100) / 100);
   const sgn = v => (v >= 0 ? '+' : '-') + (Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : r1(Math.abs(v)));
   const money = c => '$' + U.fmtInt(c);
   H.money = money;
@@ -53,7 +53,8 @@
         w += D.tw(sgn(net));
       } else if (short) D.rect(ctx, x + w - 1, 5, 2, 2, Math.floor(G.time * 3) % 2 ? 31 : 17);
       w += 6;
-      if (fc) G.tip(x - 2, 0, w, G.HUD_H, st.name + ': ' + Math.floor(v) + '. ' + st.use + (k === 'money' ? '' : ' NEXT CYCLE: +' + fc[k].in + ' IN, -' + fc[k].out + ' OUT.') + (st.price ? ' MARKET PRICE ' + S.price(run, k) + '.' : ''));
+      if (fc) G.tip(x - 2, 0, w, G.HUD_H, st.name + ': ' + Math.floor(v) + '. ' + st.use + (k === 'money' ? '' : ' NEXT CYCLE: +' + fc[k].in + ' IN, -' + fc[k].out + ' OUT.') + (st.price ? ' SELLS FOR $' + r2(S.sellPrice(run, k, f)) + '.' : '') + (k === 'gold' ? ' CLICK TO SELL IT ALL.' : k === 'money' ? '' : ' CLICK FOR THE MARKET.'));
+      if (interactive && k !== 'money') G.btns.push({ x: x - 2, y: 0, w, h: G.HUD_H - 1, fn: k === 'gold' ? () => Act().sellAllGold() : () => Act().openShop(-1, 'market') });
       x += w;
     }
     // military power
@@ -63,7 +64,7 @@
     TB(ctx, ptxt, x + 7, 4, pw > 0 ? 17 : 5);
     let pwW = 9 + D.tw(ptxt, true);
     if (eff < 0.999) { TS(ctx, Math.round(eff * 100) + '%', x + pwW, 6, Math.floor(G.time * 3) % 2 ? 31 : 17); pwW += D.tw(Math.round(eff * 100) + '%'); }
-    G.tip(x - 2, 0, pwW + 6, G.HUD_H, 'MILITARY POWER ' + pw + ': SHIPS 1, DESTROYERS 5, CANNONS 10 EACH' + (eff < 0.999 ? ', AT ' + Math.round(eff * 100) + '% BECAUSE FUEL RAN SHORT' : '') + '. BUY MORE IN THE SHOP.');
+    G.tip(x - 2, 0, pwW + 6, G.HUD_H, 'MILITARY POWER: ALL YOUR UNITS TOGETHER ATTACK WITH ' + pw + (eff < 0.999 ? ', CUT TO ' + Math.round(eff * 100) + '% BECAUSE FUEL RAN SHORT' : '') + '. BUY MORE IN THE SHOP.');
     x += pwW + 8;
     D.bar(ctx, x, 6, 14, 5, run.cycleT / C.game.cycle, 12);
     G.tip(x - 1, 0, 16, G.HUD_H, 'TIME TO THE NEXT CYCLE (EVERY ' + C.game.cycle + ' S): PRODUCTION ARRIVES, WORKERS EAT, THE MILITARY BURNS FUEL.');
@@ -80,6 +81,8 @@
     btn(16, 'II', () => Act().togglePause(), { active: G.paused, tip: 'PAUSE (SPACE). YOU CAN STILL GIVE ORDERS.' });
     if (!narrow) btn(28, 'TIPS', () => Act().toggleTips(), { active: G.settings.tips, tip: 'TIPS: HOVER ANYTHING FOR AN EXPLANATION (T).' });
     btn(34, 'SHOP', () => Act().openShop(), { primary: AS.Tutorial && (AS.Tutorial.want('shop') || AS.Tutorial.want('units')), tip: 'SHOP (B): SELL GOLD AND TRADE RESOURCES ON THE MARKET, BUY SPACE SHIPS, DESTROYERS AND CANNONS.' });
+    const due = S.directivesDue(run, f);
+    if (due && bx > x + 70) btn(64, 'DIRECTIVE', () => Act().openDirectives(), { primary: Math.floor(G.time * 2) % 2 === 0, active: true, tip: 'A DIRECTIVE IS WAITING (V): PICK ONE OF THREE LASTING BONUSES.' });
   };
 
   /* ================= NOTIFICATIONS ================= */
@@ -88,6 +91,8 @@
   H.warnHelp = w => ({ mass: 'A RIVAL IS GATHERING POWER NEXT TO YOUR SYSTEM. BUY UNITS THERE OR MOVE SOME IN. CLICK TO LOOK.', inc: 'AN ATTACK IS ON ITS WAY. IF YOUR POWER THERE IS BIGGER WHEN IT ARRIVES, YOU WIN. BUY UNITS THERE NOW. CLICK TO LOOK.', short: 'THIS STOCK WILL RUN OUT AT THE CURRENT RATE. BUILD MORE OF ITS CHAIN, OR BUY SOME ON THE MARKET.', broke: 'FIX THIS NOW: BUILD THE CHAIN OR BUY IT ON THE MARKET (SHOP).' }[w.kind] || '');
   H.notifications = function (run) {
     const out = [], f = run.factions[0];
+    const left = C.game.length - run.t;
+    if (left < 180 && left > 0) { const st = S.standings(run), me = st.findIndex(q => q.id === 0); out.push({ text: 'FINAL ' + U.fmtTime(left) + ': ' + (me === 0 ? 'YOU LEAD WITH ' + st[0].systems + ' SYSTEMS (NEXT: ' + (st[1] ? st[1].systems : 0) + '). HOLD ON!' : 'YOU NEED MORE THAN ' + st[0].systems + ' SYSTEMS TO WIN. YOU HAVE ' + S.ownCount(run, 0) + '.'), col: me === 0 ? 22 : 17, urgent: true, tip: 'WHEN THE CLOCK HITS 30:00 THE FACTION WITH THE MOST SYSTEMS WINS. TIES GO TO THE BIGGER MILITARY.' }); }
     if (run.t < C.game.protect) {
       const pw = S.militaryPower(run, 0);
       out.push({ text: 'PEACE FOR ' + U.fmtTime(C.game.protect - run.t) + ': NOBODY CAN ATTACK UNTIL 4:00.' + (pw < 1 ? ' YOU HAVE NO MILITARY YET: BUY SOME IN THE SHOP BEFORE THEN.' : ''), col: 13, tip: 'BUILD YOUR ECONOMY AND BUY SOME MILITARY BEFORE ATTACKS OPEN.', urgent: run.t > C.game.protect - 60 && pw < 1 });
@@ -143,13 +148,14 @@
     // Alerts own the top of the command panel until the player explicitly asks
     // to build or inspect something.  In that moment the decision palette takes
     // precedence, so a clicked + slot never leaves the choices below the fold.
-    const hasContext = contextActive(run);
+    const hasContext = contextActive(run), sellFirst = AS.Tutorial && AS.Tutorial.want('sell');
+    if (sellFirst) y = economySection(ctx, run, x + 4, y, iw, P);   // the tutorial is asking for a button down there
     if (hasContext) y = contextSection(ctx, run, x + 4, y, iw, P);
     else y = nextMoveSection(ctx, run, x + 4, y, iw, P);
     y = notifSection(ctx, run, x + 4, y, iw, P);
     if (G.view === 'planet') y = planetSection(ctx, run, x + 4, y, iw, P);
     y = systemSection(ctx, run, x + 4, y, iw, P);
-    y = economySection(ctx, run, x + 4, y, iw, P);
+    if (!sellFirst) y = economySection(ctx, run, x + 4, y, iw, P);
     ctx.restore();
     // scrolling
     const contentH = y - top + 6, maxS = Math.max(0, contentH - h);
@@ -177,11 +183,12 @@
   }
   function goodsRow(ctx, x, y, out) {
     let px = x;
-    for (const k of AS.STOCK_KEYS) {
-      if (!out[k] || out[k] < 0.05) continue;
+    const ks = AS.STOCK_KEYS.filter(k => out[k] >= 0.05), txt = k => '+' + (out[k] >= 10 ? Math.round(out[k]) : r1(out[k]));
+    const big = ks.reduce((n, k) => n + 11 + D.tw(txt(k), true), x) <= G.mapLeft() - 6;   // the small font when a rich system would run off the panel
+    for (const k of ks) {
       ctx.drawImage(AS.Spr.goods[k], px, y + 1);
-      TBn(ctx, '+' + r1(out[k]), px + 7, y, AS.STOCK[k].col);
-      px += 12 + D.tw('+' + r1(out[k]), true);
+      D.text(ctx, txt(k), px + 7, y + (big ? 0 : 1), AS.STOCK[k].col, { shadow: false, big });
+      px += (big ? 12 : 10) + D.tw(txt(k), big);
     }
     return px;
   }
@@ -189,12 +196,14 @@
   /* ---------- 1. what you clicked ---------- */
   function nextMoveSection(ctx, run, x, y, w, P) {
     const n = S.nextMove(run, 0);
-    const col = { gold: 13, food: 22, water: 26, fuel: 18, fleet: 17, defend: 17, expand: 13, free: 12, home: 13 }[n.kind] || 7;
+    const col = { gold: 13, food: 22, water: 26, fuel: 18, fleet: 17, defend: 17, expand: 13, free: 12, home: 13, directive: 26 }[n.kind] || 7;
     y = header(ctx, x, y, w, 'NEXT MOVE', col);
     TBn(ctx, n.title, x, y, col); y += 10;
     y = wrapLines(ctx, n.text, x, y, w, 7, P, 4) + 3;
     const act = () => {
       if (n.action === 'shop') Act().openShop(n.sys, n.tab);
+      else if (n.action === 'directive') Act().openDirectives();
+      else if (n.action === 'governAll') Act().govern(-1, true);
       else if (n.action === 'threat' && n.sys !== undefined) H.goTo(run, n.sys);
       else if (n.action === 'home' && n.sys !== undefined) Act().openSystem(n.sys);
     };
@@ -235,7 +244,7 @@
     const f = run.factions[0], p = s.planets[pi];
     y = header(ctx, x, y, w, 'BUILD IN SLOT ' + (slot + 1), 13);
     P.btn(x + w - 11, y - 12, 11, 9, 'X', () => { G.sel = null; AS.Sfx.play('click'); }, { big: false, tip: 'CLOSE (ESC).' });
-    TS(ctx, 'EACH BUILDING BRINGS ' + C.econ.crew + ' WORKERS. PICK A JOB.', x, y, 5); y += 10;
+    TS(ctx, 'EACH BUILDING NEEDS ' + C.econ.crew + ' WORKERS\' FOOD.', x, y, 5); y += 10;
     // The palette mirrors the game loop instead of presenting seven unrelated
     // machines.  Keeping all choices visible preserves strategy while making
     // the first-time decision legible at a glance.
@@ -250,13 +259,14 @@
       TS(ctx, group.note, x + w - 3, y + 1, 5, 'right');
       y += 10;
       for (const kind of group.kinds) {
-      const B = AS.BLD[kind], c = B.cost, can = S.canPay(f, c), good = S.procBonus(p, kind) > 1, want = AS.Tutorial && AS.Tutorial.wantBuild(kind);
+      const B = AS.BLD[kind], c = S.bldCost(kind, f), can = S.canPay(f, c), none = B.role === 'ext' && !p.deposits.some(d => d.res === B.res && d.amount > 0), good = S.procBonus(p, kind) > 1, want = AS.Tutorial && AS.Tutorial.wantBuild(kind);
       P.btn(x, y, w, 20, B.name, () => Act().build(s.id, pi, slot, kind), { noText: true, disabled: !can, primary: want, onDisabled: () => Act().fail({ reason: 'cost', cost: c }),
-        tip: B.name + ': ' + B.does + (good ? ' +50% ON THIS PLANET.' : '') + ' COSTS ' + money(c) + '.' });
+        tip: B.name + ': ' + B.does + (good ? ' +50% ON THIS PLANET.' : '') + (none ? ' THIS PLANET HAS NO ' + AS.RES[B.res].name + ' LEFT.' : '') + ' COSTS ' + money(c) + '.' });
       ctx.drawImage(H.bldIcon(kind), x + 3, y + 3);
       TBn(ctx, B.name, x + 11, y + 2, can ? (want ? 0 : 31) : 4);
       TBn(ctx, money(c), x + w - 3, y + 2, can ? (want ? 0 : 13) : 4, 'right');
-      TS(ctx, (good ? '+50% HERE. ' : '') + B.does, x + 11, y + 12, can ? (want ? 1 : good ? 22 : 6) : 4);
+      TS(ctx, B.hint, x + 11, y + 12, can ? (want ? 1 : 6) : 4);
+      if (good || none) TS(ctx, good ? '+50%' : 'NONE HERE', x + w - 3, y + 12, can && want ? 1 : good ? 22 : 17, 'right');
       y += 22;
       }
       y += 1;
@@ -277,13 +287,21 @@
     y = wrapLines(ctx, st.reason, x + 8, y + 1, w - 8, col, P, 4) + 3;
     y = wrapLines(ctx, AS.PlanetView.rateText(run, s, pi, b, st), x, y, w, 7, P, 4) + 4;
     if (!own) return y + 2;
+    // the two drags, as one click each
+    if (st.role === 'ext' && !b.drill) {
+      const d = S.autoDrill(run, run.factions[0], p, b);
+      if (d) { P.btn(x, y, w, 13, 'DRILL FOR ME ' + money(d.cost), () => Act().autoDrill(s.id, pi, b.id), { primary: true, disabled: !S.canPay(run.factions[0], d.cost), onDisabled: () => Act().fail({ reason: 'cost', cost: d.cost }), tip: 'DIGS THE CHEAPEST SHAFT TO THE BEST FREE ' + AS.RES[B.res].name + ' DEPOSIT (SHOWN ON THE ROCK). OR DRAG DOWN YOURSELF.' }); y += 15; }
+    } else if (st.role === 'ext' && !b.out && AS.RES[B.res].proc) {
+      const c = S.autoConnect(run, run.factions[0], s, pi, b);
+      if (c) { P.btn(x, y, w, 13, c.label + ' ' + money(c.cost), () => Act().autoConnect(s.id, pi, b.id), { primary: true, big: D.tw(c.label + ' ' + money(c.cost), true) < w - 6, disabled: !S.canPay(run.factions[0], c.cost), onDisabled: () => Act().fail({ reason: 'cost', cost: c.cost }), tip: 'DOES THE CONVEYOR FOR YOU. OR DRAG THE MACHINE ONTO A PROCESSOR OR PORT.' }); y += 15; }
+    }
     if (lvl < C.upgrade.max) {
-      const c = AS.upgPrice(b.kind, lvl);
+      const c = S.upgCost(b.kind, lvl, run.factions[0]);
       P.btn(x, y, w, 13, 'UPGRADE TO LV' + (lvl + 1) + ' ' + money(c), () => Act().upgradeBld(s.id, pi, b.id), { disabled: !S.canPay(run.factions[0], c), primary: AS.Tutorial && AS.Tutorial.want('upgrade'), onDisabled: () => Act().fail({ reason: 'cost', cost: c }), tip: 'MACHINERY UPGRADE: +50% THROUGHPUT (' + (B.role === 'ext' ? 'DIGS FASTER' : B.role === 'proc' ? 'TAKES MORE IN' : 'DRINKS AND GROWS MORE') + '). SAME CREW.' });
       y += 15;
     } else { TS(ctx, 'FULLY UPGRADED', x, y + 2, 22); y += 10; }
     if (b.out) { P.btn(x, y, w, 12, 'REMOVE CONVEYOR', () => Act().doIt('disconnect', { sys: s.id, planet: pi, from: { b: b.id } }, 'remove'), { big: false, tip: 'DISCONNECT IT, SO YOU CAN CONNECT IT ELSEWHERE.' }); y += 14; }
-    P.btn(x, y, w, 12, 'DEMOLISH (+$' + Math.round(B.cost * 0.4) + ')', () => { Act().doIt('demolish', { sys: s.id, planet: pi, bld: b.id }, 'remove'); G.sel = null; }, { big: false, tip: 'REMOVE THE BUILDING TO FREE THE SLOT. ITS WORKERS LEAVE.' });
+    P.btn(x, y, w, 12, 'DEMOLISH (+$' + Math.round(S.bldCost(b.kind, run.factions[0]) * 0.4) + ')', () => { Act().doIt('demolish', { sys: s.id, planet: pi, bld: b.id }, 'remove'); G.sel = null; }, { big: false, tip: 'REMOVE THE BUILDING TO FREE THE SLOT. ITS WORKERS LEAVE.' });
     return y + 18;
   }
   function portCard(ctx, run, s, pi, pw, x, y, w, P) {
@@ -334,7 +352,7 @@
     let cx = x;
     for (const k of ['ok', 'idle', 'blocked', 'nocrew', 'empty']) if (counts[k]) { const t = counts[k] + ' ' + STATUS[k]; if (cx + D.tw(t) + 8 > x + w) { cx = x; y += 8; } D.rect(ctx, cx, y + 1, 4, 4, AS.PlanetView.STATUS_COL[k]); TS(ctx, t, cx + 6, y, 7); cx += D.tw(t) + 12; }
     if (p.blds.length) y += 9;
-    if (s.owner === 0) y = wrapLines(ctx, 'CLICK A + SLOT TO BUILD. DRAG DOWN FROM AN EXTRACTOR TO DRILL. DRAG AN EXTRACTOR ONTO ITS PROCESSOR (OR A PORT) TO CONNECT.', x, y, w, 5, P) + 1;
+    if (s.owner === 0) y = wrapLines(ctx, 'CLICK A + SLOT TO BUILD. CLICK A MACHINE FOR ONE-CLICK DRILLING AND CONVEYORS, OR DRAG THEM YOURSELF.', x, y, w, 5, P) + 1;
     return y + 5;
   }
 
@@ -353,11 +371,12 @@
     // military
     const k = AS.Gal.known(run, s);
     ctx.drawImage(AS.Spr.icons.power, x, y + 1);
-    TBn(ctx, k.exact ? 'POWER ' + k.v : 'POWER ' + k.text + ' (FAR)', x + 8, y, k.exact ? 17 : 5);
-    if (own && f.fuelEff < 0.999) TS(ctx, Math.round(f.fuelEff * 100) + '% FUEL', x + w, y + 1, 17, 'right');
+    TBn(ctx, k.exact ? 'DEFENCE ' + k.v : 'DEFENCE ' + k.text + ' (FAR)', x + 8, y, k.exact ? 26 : 5);
+    if (k.exact) TBn(ctx, 'ATTACK ' + Math.round(S.garPower(run, s)), x + w, y, 17, 'right');
     const sh = S.shield(run, s);
-    if (sh > 0) { y += 9; TS(ctx, 'INCLUDES CAPITAL SHIELD ' + sh + ' UNTIL 18:00', x + 8, y, 26); }
-    P.tip(x, y - 1, w, 9, k.exact ? 'POWER = SHIPS x1 + DESTROYERS x5 + CANNONS x10' + (s.owner >= 0 ? ', TIMES THE OWNER\'S FUEL EFFICIENCY' : '') + '. AN ATTACK WINS IF IT IS BIGGER; THE WINNER KEEPS THE DIFFERENCE.' + (sh ? ' A CAPITAL SHIELD ADDS ' + sh + ' DEFENCE UNTIL THE 18:00 ENDGAME; IT CANNOT BE SENT AWAY.' : '') : 'TOO FAR TO SEE EXACT NUMBERS: S UNDER 15, M UNDER 40, L 40 AND UP.');
+    if (sh > 0) { y += 9; TS(ctx, 'INCLUDES A SHIELD OF ' + sh + (s.capital === s.owner && !run.factions[s.owner].mods.keepShield ? ', DOWN AT 18:00' : ''), x + 8, y, 26); }
+    if (own && f.fuelEff < 0.999) { y += 9; TS(ctx, 'SHORT OF FUEL: FIGHTING AT ' + Math.round(f.fuelEff * 100) + '%', x + 8, y, 17); }
+    P.tip(x, y - 1, w, 9, k.exact ? 'DEFENCE IS WHAT AN ATTACKER MUST BEAT HERE. ATTACK IS WHAT THESE UNITS BRING WHEN THEY MARCH. DESTROYERS DEFEND WELL, CANNONS ATTACK WELL. THE BIGGER SIDE WINS AND KEEPS THE DIFFERENCE.' + (sh ? ' THE SHIELD ADDS ' + sh + ' AND NEVER LEAVES THE SYSTEM.' : '') : 'TOO FAR TO SEE EXACT NUMBERS: S UNDER 20, M UNDER 80, L UNDER 250, XL ABOVE THAT.');
     y += 9;
     if (k.exact) {
       let ux = x;
@@ -368,9 +387,9 @@
     if (own) {
       const fl = S.sysFlow(run, s), need = S.crewNeed(s);
       TS(ctx, 'WORKERS ' + s.workers + '/' + need + (f.hungry ? ' - UNDERFED' : s.workers < need ? ' - RETURNING' : ''), x, y, f.hungry || s.workers < need ? 17 : 6);
-      P.tip(x, y - 1, w, 7, 'EVERY BUILDING NEEDS ' + C.econ.crew + ' WORKERS; THEY EAT ' + C.econ.eat + ' FOOD EACH PER CYCLE. A MISSED MEAL REDUCES STAFFING FIRST. ONLY SUSTAINED HUNGER MAKES WORKERS LEAVE; ONCE FOOD IS BACK, ' + C.econ.regrow + ' RETURN PER CYCLE.');
+      P.tip(x, y - 1, w, 7, 'EVERY BUILDING NEEDS ' + C.econ.crew + ' WORKERS; THEY EAT ' + r2(S.eatRate(f)) + ' FOOD EACH PER CYCLE. A MISSED MEAL REDUCES STAFFING FIRST. ONLY SUSTAINED HUNGER MAKES WORKERS LEAVE; ONCE FOOD IS BACK, ' + C.econ.regrow + ' RETURN PER CYCLE.');
       y += 8;
-      const out = Object.assign({}, fl.out, { money: C.econ.levy });
+      const out = Object.assign({}, fl.out, { money: S.levy(f) });
       TS(ctx, 'MAKES', x, y + 1, 5); goodsRow(ctx, x + 24, y, out); y += 10;
       if (G.view !== 'galaxy') { TS(ctx, 'PATHWAYS ' + s.pathways.length + '/' + S.pathwaySlots(run, s) + (G.view === 'system' ? ': DRAG PLANET ONTO PLANET' : ''), x, y, 6); P.tip(x, y - 1, w, 7, 'PATHWAYS JOIN TWO PLANETS (' + money(AS.COSTS.pathway) + '): EACH END GETS A PORT. USE THEM WHEN A PLANET IS FULL OR ANOTHER SUITS A PROCESSOR BETTER.'); y += 9; }
       const bw = Math.floor((w - 2) / 2);
@@ -378,9 +397,13 @@
       else P.btn(x, y, bw, 13, G.view === 'planet' ? 'SYSTEM' : 'GALAXY', () => Act().back(), { tip: 'BACK (ESC OR RIGHT-CLICK).' });
       P.btn(x + bw + 2, y, w - bw - 2, 13, 'BUY UNITS', () => Act().openShop(s.id, 'units'), { primary: AS.Tutorial && AS.Tutorial.want('units'), tip: 'OPEN THE SHOP AND BUY SHIPS, DESTROYERS OR CANNONS FOR ' + s.name + '.' });
       y += 15;
+      P.btn(x, y, bw, 13, 'RALLY HERE', () => Act().rally(s.id), { tip: 'EVERY FLEET IN A SYSTEM WITH NO FOREIGN NEIGHBOUR FLIES HERE. BORDER GARRISONS STAY PUT (R).' });
+      P.btn(x + bw + 2, y, w - bw - 2, 13, s.gov ? 'GOVERNOR ON' : 'GOVERNOR', () => Act().govern(s.id, !s.gov), { active: !!s.gov, tip: 'A GOVERNOR DIGS, BUILDS, CONNECTS AND UPGRADES HERE FOR YOU: ONCE PER CYCLE, WITH UP TO A THIRD OF YOUR MONEY. YOU CAN STILL BUILD YOURSELF.' });
+      y += 15;
+      if (S.ownCount(run, 0) > 1) { P.btn(x, y, w, 11, f.govAll ? 'GOVERNORS EVERYWHERE: ON' : 'GOVERNORS EVERYWHERE: OFF', () => Act().govern(-1, !f.govAll), { active: f.govAll, big: false, tip: 'APPOINT A GOVERNOR TO EVERY SYSTEM YOU OWN, AND TO EVERY ONE YOU TAKE LATER.' }); y += 13; }
     } else {
       const adj = S.neighbours(run, s.id).some(n => run.systems[n].owner === 0);
-      y = wrapLines(ctx, !adj ? 'NOT NEXT TO YOUR SYSTEMS.' : run.t < C.game.protect ? 'ATTACKS OPEN AT 4:00.' : S.truceBlocks(run, 0, s.owner) ? 'COALITION TRUCE: ONLY THE LEADER CAN BE ATTACKED.' : 'DRAG FROM YOUR SYSTEM ONTO IT TO ATTACK. THE BIGGER POWER WINS.', x, y, w, adj ? 13 : 5, P) + 2;
+      y = wrapLines(ctx, !adj ? 'NOT NEXT TO YOUR SYSTEMS.' : run.t < C.game.protect ? 'ATTACKS OPEN AT 4:00.' : S.truceBlocks(run, 0, s.owner) ? 'COALITION TRUCE: ONLY THE LEADER CAN BE ATTACKED.' : 'DRAG FROM YOUR SYSTEM ONTO IT TO ATTACK. BEAT ITS DEFENCE AND IT IS YOURS.', x, y, w, adj ? 13 : 5, P) + 2;
       if (s.owner === -1 && adj) {
         const price = S.buyPrice(run, f, s);
         P.btn(x, y, w, 13, 'BUY SYSTEM ' + money(price), () => Act().buy(s.id), { disabled: f.money < price, onDisabled: () => Act().fail({ reason: 'cost', cost: price }), tip: 'BUY THIS INDEPENDENT SYSTEM: PEACEFUL BUT EXPENSIVE. THE PRICE RISES WITH EVERY SYSTEM YOU OWN.' });
@@ -396,8 +419,8 @@
     y = header(ctx, x, y, w, 'ECONOMY', 12, 'PER CYCLE');
     const sys = S.ownCount(run, 0);
     const notes = {
-      money: 'TAXES +' + C.econ.levy * sys + ' (' + C.econ.levy + ' PER SYSTEM) + SALES',
-      gold: 'SELLS FOR $' + S.price(run, 'gold') + ' EACH ON THE MARKET',
+      money: 'TAXES +' + S.levy(f) * sys + ' (' + S.levy(f) + ' PER SYSTEM) + SALES',
+      gold: 'SELLS FOR $' + r2(S.sellPrice(run, 'gold', f)) + ' EACH, ANY AMOUNT',
       water: fc.farmWater > 0 ? 'FARMS DRINK ' + r1(fc.farmWater) + (fc.farmFrac < 0.999 ? ' - ONLY ' + Math.round(fc.farmFrac * 100) + '% MET' : '') : 'NO FARMS YET: BUILD A GREENHOUSE',
       food: fc.workers + ' WORKERS EAT ' + r1(fc.food.out) + (f.hungry ? ' - OUTPUT REDUCED!' : ''),
       fuel: fc.fuelNeed > 0 ? 'MILITARY BURNS ' + r1(fc.fuelNeed) + ' - POWER ' + Math.round(f.fuelEff * 100) + '%' : 'NO MILITARY TO FUEL YET',
@@ -419,12 +442,27 @@
       y += 9;
     }
     y += 1;
-    const g = Math.floor(f.gold), bw = Math.floor((w - 4) / 3), auto = G.settings.autoSell;
-    P.btn(x, y, bw, 13, g ? 'SELL' : 'NO GOLD', () => Act().sellAllGold(), { disabled: g < 1, primary: g >= 1 && AS.Tutorial && AS.Tutorial.want('sell'), big: false, tip: g ? 'SELL ALL ' + g + ' GOLD FOR ' + money(g * S.price(run, 'gold')) + '.' : 'BUILD A GOLD MINE AND DRILL IT TO A GOLD DEPOSIT.' });
-    P.btn(x + bw + 2, y, bw, 13, auto ? 'AUTO: ON' : 'AUTO: OFF', () => Act().toggleAutoSell(), { active: auto, big: false, tip: 'AUTO-SELL: SELL ALL YOUR GOLD EVERY CYCLE. TURN IT OFF TO HOARD GOLD FOR A GOLD RUSH (+50% PRICE).' });
-    P.btn(x + 2 * bw + 4, y, w - 2 * bw - 4, 13, 'MARKET', () => Act().openShop(-1, 'market'), { big: false, tip: 'BUY AND SELL GOLD, WATER, FOOD AND FUEL AT FIXED PRICES.' });
-    return y + 16;
+    const g = Math.floor(f.gold), bw = Math.floor((w - 2) / 2), auto = G.settings.autoSell, sup = G.settings.autoSupply;
+    P.btn(x, y, bw, 13, g ? 'SELL GOLD ' + money(g * S.sellPrice(run, 'gold', f)) : 'NO GOLD YET', () => Act().sellAllGold(), { disabled: g < 1, primary: g >= 1 && AS.Tutorial && AS.Tutorial.want('sell'), big: false, tip: g ? 'SELL ALL ' + g + ' GOLD FOR ' + money(g * S.sellPrice(run, 'gold', f)) + '.' : 'BUILD A GOLD MINE AND DRILL IT TO A GOLD DEPOSIT.' });
+    P.btn(x + bw + 2, y, w - bw - 2, 13, auto ? 'AUTO-SELL: ON' : 'AUTO-SELL: OFF', () => Act().toggleAutoSell(), { active: auto, big: false, tip: 'AUTO-SELL: SELL ALL YOUR GOLD EVERY CYCLE. TURN IT OFF TO HOARD GOLD FOR A GOLD RUSH (+50% PRICE).' });
+    y += 15;
+    P.btn(x, y, bw, 13, 'MARKET', () => Act().openShop(-1, 'market'), { big: false, tip: 'SELL GOLD; BUY AND SELL WATER, FOOD AND FUEL.' });
+    P.btn(x + bw + 2, y, w - bw - 2, 13, sup ? 'AUTO-SUPPLY: ON' : 'AUTO-SUPPLY: OFF', () => Act().toggleAutoSupply(), { active: sup, big: false, tip: 'AUTO-SUPPLY: BUY FOOD, WATER AND FUEL ON THE MARKET JUST BEFORE THEY RUN OUT. HANDY, BUT MAKING YOUR OWN IS CHEAPER.' });
+    y += 17;
+    if (f.perks.length) {
+      y = header(ctx, x, y, w, 'DIRECTIVES', 26, f.perks.length + '/' + C.directives.at.length);
+      for (const id of f.perks) {
+        const d = AS.DIRECTIVES[id];
+        ctx.drawImage(dirIcon(d), x, y + 1);
+        TBn(ctx, d.name, x + 8, y, AS.BRANCHES[d.branch].col);
+        P.tip(x, y - 1, w, 9, d.name + ': ' + d.desc);
+        y += 10;
+      }
+    }
+    return y + 2;
   }
+
+  const dirIcon = H.dirIcon = d => AS.Spr.goods[d.icon] || AS.Spr.icons[d.icon] || AS.Spr.icons.star;
 
   /* ================= ATTACK / MOVE ORDER ================= */
   H.drawOrder = function (ctx, run) {
@@ -434,11 +472,13 @@
     if (!from || !to || from.owner !== 0) { G.order = null; return; }
     const hostile = to.owner !== 0;
     const units = S.splitUnits(from.gar, o.frac), eff = run.factions[0].fuelEff;
-    const power = S.rawPower(units) * eff;
+    const power = S.rawPower(units) * S.attEff(run, 0);
+    const stay = {};
+    for (const k of AS.UNIT_KEYS) stay[k] = from.gar[k] - units[k];
+    const stayDef = Math.round(S.rawDef(stay) * S.defEff(run, 0) + S.shield(run, from));
     const path = S.path(run, o.from, o.to, 0);
-    let eta = 0;
-    if (path) for (let i = 0; i + 1 < path.length; i++) eta += Math.max(0.5, S.laneTime(run, 0, path[i], path[i + 1]));
-    const w = 236, h = hostile ? 92 : 62;
+    const eta = path ? S.pathTime(run, 0, path, units) : 0;
+    const w = 236, h = hostile ? 100 : 78;
     const p = G.toScreen(to.x, to.y);
     let x = Math.round(p.x + 16), y = Math.round(p.y - h / 2);
     if (x + w > G.W - 3) x = Math.round(p.x - w - 16);
@@ -451,18 +491,19 @@
     TS(ctx, to.owner >= 0 ? (to.owner === 0 ? 'YOURS' : AS.PERS_NAMES[run.factions[to.owner].pers]) : 'INDEPENDENT', x + w - 6, y + 10, AS.Gal.fcol(run, to.owner), 'right');
     TS(ctx, 'SEND', x + 6, y + 23, 6);
     [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'ALL']].forEach(([fr, l], i) => G.button(ctx, x + 30 + i * 31, y + 20, 29, 12, l, () => { o.frac = fr; AS.Sfx.play('click'); }, { active: o.frac === fr, big: false, tip: 'HOW MUCH OF ' + from.name + '\'S GARRISON TO SEND. WHAT STAYS BEHIND DEFENDS IT.' }));
-    TBn(ctx, 'POWER ' + Math.round(power), x + w - 6, y + 22, 17, 'right');
+    TBn(ctx, 'ATK ' + Math.round(power), x + w - 6, y + 22, 17, 'right');
     TS(ctx, H.unitsText(units).slice(0, 56), x + 6, y + 36, 7);
-    G.tip(x, y + 34, w, 8, 'SHIPS 1, DESTROYERS 5, CANNONS 10' + (eff < 0.999 ? ', AT ' + Math.round(eff * 100) + '% FOR LACK OF FUEL' : '') + '. ARRIVES IN ABOUT ' + Math.round(eta) + ' S.');
+    G.tip(x, y + 34, w, 8, 'ATTACK: SHIPS 1, DESTROYERS 5, CANNONS 12' + (eff < 0.999 ? ', AT ' + Math.round(eff * 100) + '% FOR LACK OF FUEL' : '') + '. A FLEET FLIES AT THE SPEED OF ITS SLOWEST UNIT.');
+    TS(ctx, (stayDef > 0 ? from.name + ' KEEPS ' + stayDef + ' DEFENCE.' : from.name + ' IS LEFT EMPTY!') + (hostile ? '' : ' ARRIVES IN ABOUT ' + Math.round(eta) + ' S.'), x + 6, y + 44, stayDef > 0 ? 6 : 17);
     const empty = S.unitCount(units) <= 0;
     if (hostile) {
       const r = S.outcome(run, power, to);
-      const txt = empty ? 'NOTHING TO SEND' : r.win ? 'YOU WIN AND KEEP ' + Math.round(r.left) + ' POWER' : 'YOU LOSE: THEY KEEP ' + Math.round(r.left);
-      TB(ctx, Math.round(r.att) + ' VS ' + Math.round(r.def), x + 6, y + 46, 31);
-      TBn(ctx, txt, x + 12 + D.tw(Math.round(r.att) + ' VS ' + Math.round(r.def), true), y + 46, r.win && !empty ? 22 : 17);
+      const txt = empty ? 'NOTHING TO SEND' : r.win ? 'YOU WIN, ' + Math.round(r.left) + ' SURVIVE' : 'YOU LOSE: THEY KEEP ' + Math.round(r.left);
+      TB(ctx, Math.round(r.att) + ' VS ' + Math.round(r.def), x + 6, y + 54, 31);
+      TBn(ctx, txt, x + 12 + D.tw(Math.round(r.att) + ' VS ' + Math.round(r.def), true), y + 54, r.win && !empty ? 22 : 17);
       const sh = S.shield(run, to);
-      TS(ctx, (sh ? 'INCLUDES THEIR CAPITAL SHIELD ' + sh + '. ' : 'THE SMALLER POWER IS WIPED OUT. ') + 'ARRIVES IN ~' + Math.round(eta) + ' S.', x + 6, y + 58, sh ? 26 : 5);
-      G.tip(x, y + 44, w, 20, 'NO DICE: THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE. THIS IS THE RESULT IF NOTHING CHANGES BEFORE YOU ARRIVE.');
+      TS(ctx, (sh ? 'INCLUDES THEIR SHIELD OF ' + sh + '. ' : 'THE SMALLER SIDE IS WIPED OUT. ') + 'ARRIVES IN ABOUT ' + Math.round(eta) + ' S.', x + 6, y + 66, sh ? 26 : 5);
+      G.tip(x, y + 52, w, 20, 'NO DICE: THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE. THIS IS THE RESULT IF NOTHING CHANGES BEFORE YOU ARRIVE.');
       const blocked = run.t < C.game.protect ? 'ATTACKS OPEN AT 4:00.' : S.truceBlocks(run, 0, to.owner) ? 'COALITION TRUCE: ONLY THE LEADER MAY BE ATTACKED.' : '';
       G.button(ctx, x + 6, y + h - 18, 76, 14, 'ATTACK', () => Act().sendOrder(), { primary: r.win && !blocked && !empty, disabled: !!blocked || empty, tip: blocked || (r.win ? 'CAPTURE IT. ITS BUILDINGS AND WORKERS BECOME YOURS.' : 'YOU WOULD LOSE EVERYTHING YOU SEND. SEND MORE, OR BUY MORE FIRST.') });
     } else G.button(ctx, x + 6, y + h - 18, 76, 14, 'MOVE', () => Act().sendOrder(), { primary: true, disabled: empty, tip: 'MOVE THROUGH YOUR OWN SYSTEMS.' });
@@ -485,7 +526,7 @@
       ctx.drawImage(AS.Spr.factionIcon(f.icon, col), x + 3, y + 2);
       TB(ctx, f.id === 0 ? 'YOU' : AS.PERS_NAMES[f.pers].slice(0, 11), x + 10, y + 1, f.alive ? (f.id === 0 ? 13 : 7) : 4);
       TB(ctx, f.alive ? n : '-', x + w - 4, y + 1, col, 'right');
-      G.tip(x, y, w, 11, f.id === 0 ? 'YOU.' : f.name + ' - ' + AS.PERS_NAMES[f.pers] + ': ' + AS.PERS_DESC[f.pers] + (co && co.target === f.id ? ' EVERYONE IS IN A COALITION AGAINST IT.' : ''));
+      G.tip(x, y, w, 11, f.id === 0 ? 'YOU.' : f.name + ' - ' + AS.PERS_NAMES[f.pers] + ': ' + AS.PERS_DESC[f.pers] + (f.perks.length ? ' DIRECTIVES: ' + f.perks.map(p => AS.DIRECTIVES[p].name).join(', ') + '.' : '') + (co && co.target === f.id ? ' EVERYONE IS IN A COALITION AGAINST IT.' : ''));
       y += 11;
     }
     return y + 4;

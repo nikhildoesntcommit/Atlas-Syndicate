@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v6 — audio/sfx.js
+/* ATLAS SYNDICATE v8 — audio/sfx.js
    WebAudio context, mix buses (master / music / sfx) and procedural sound effects.
    Nothing is loaded: every sound is synthesised. Audio starts after the first user gesture. */
 (function (AS) {

@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — ui/input.js
+/* ATLAS SYNDICATE v8 — ui/input.js
    Mouse, keyboard and touch (pointer events, so touch works the same way).
    Galaxy: click your system = open it; click another = details; drag from your system onto another =
            move or attack (the order panel shows odds and fuel first); drag empty space = pan.
@@ -227,6 +227,9 @@
     else if (k === 'm' || k === 'M') Act.toggleMute();
     else if (k === 't' || k === 'T') Act.toggleTips();
     else if (k === 'b' || k === 'B' || k === 'u' || k === 'U') Act.openShop();
+    else if (k === 'v' || k === 'V') Act.openDirectives();
+    else if (k === 'r' || k === 'R') { const id = G.view !== 'galaxy' ? G.sysId : G.hoverSys >= 0 && G.run.systems[G.hoverSys].owner === 0 ? G.hoverSys : G.sel && G.sel.sys !== undefined ? G.sel.sys : -1; if (id >= 0 && Act.can() && G.run.systems[id].owner === 0) Act.rally(id); else G.showToast('POINT AT ONE OF YOUR SYSTEMS, THEN PRESS R TO RALLY THERE', 13); }
+    else if (k === 'h' || k === 'H') { if (G.run.phase === 'play') { const h = G.run.systems[G.run.factions[0].capital]; Act.toGalaxy(); G.focusOn(h.x, h.y, 2); } }
     else if (k === 'Tab') { Act.togglePanel(); e.preventDefault(); }
     else if (k === 'q' || k === 'Q') G.zoomStep(-1);
     else if (k === 'e' || k === 'E') G.zoomStep(1);

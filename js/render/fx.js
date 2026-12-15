@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/fx.js
+/* ATLAS SYNDICATE v8 — render/fx.js
    Turns simulation events into juice: battle flashes, construction sparks, floating income,
    capture rings, screen shake and sound. Purely visual: never touches simulation state. */
 (function (AS) {
@@ -58,7 +58,7 @@
           }
           break;
         case 'build': case 'drill': case 'conveyor': case 'upgrade':
-          if (mine) {
+          if (mine && !e.auto) {
             snd(e.type === 'conveyor' ? 'route' : e.type === 'upgrade' ? 'perk' : e.type === 'drill' ? 'drill' : 'build');
             if (e.type === 'build') G.showToast(AS.BLD[e.kind].name + ' PLACED: ' + AS.BLD[e.kind].does, 22);
             if (e.type === 'upgrade') G.showToast('UPGRADED TO LEVEL ' + e.lvl + ': +50% THROUGHPUT', 13);
@@ -68,8 +68,8 @@
             if (b) { const c = AS.PlanetView.bldCenter(PL, b); Gal().spark('planet', c.x, c.y - 6, 16); Gal().burst('planet', c.x, c.y, 12, [13, 12, 6], 16, 3, 0.6); }
           }
           break;
-        case 'pathway': if (mine) snd('route'); break;
-        case 'unit': if (mine) { snd('recruit'); if (s && G.view === 'galaxy') FX.float('galaxy', s.x, s.y, '+' + e.n * AS.UNITS[e.kind].power + ' POWER', 17, 1.4); } break;
+        case 'pathway': if (mine && !e.auto) snd('route'); break;
+        case 'unit': if (mine) { snd('recruit'); if (s && G.view === 'galaxy') FX.float('galaxy', s.x, s.y, '+' + e.n + ' ' + (e.n === 1 ? AS.UNITS[e.kind].name : AS.UNITS[e.kind].short), 17, 1.4); } break;
         case 'trade': if (mine) snd(e.qty < 0 ? 'buy' : 'click'); break;
         case 'coalition': snd('alarm'); if (live) { G.notices.push({ title: 'COALITION', text: 'EVERYONE VS ' + (e.target === 0 ? 'YOU' : run.factions[e.target].short), t: 5, max: 5 }); FX.shake(0.4); } break;
         case 'coalitionStrike': if (live && e.target === 0) snd('alarm'); break;
@@ -78,7 +78,10 @@
         case 'hunger': if (mine) { snd('alarm'); G.showToast('CREWS UNDERFED: OUTPUT REDUCED. BUY OR GROW FOOD', 18); } break;
         case 'lowfuel': if (mine) { snd('alarm'); G.showToast('OUT OF FUEL: MILITARY AT ' + Math.round(e.eff * 100) + '% POWER. BUILD A REFINERY OR BUY FUEL', 17); } break;
         case 'nowater': if (mine) { snd('warning'); G.showToast('FARMS ARE SHORT OF WATER: BUILD A WATER PLANT OR BUY WATER', 18); } break;
-        case 'demolish': if (mine) snd('remove'); break;
+        case 'directiveDue': if (live && S.directivesDue(run, run.factions[0])) { snd('discover'); G.notices.push({ title: 'DIRECTIVE READY', text: 'PICK ONE OF THREE (V)', t: 6, max: 6 }); } break;
+        case 'directive': if (!mine && live && G.view === 'galaxy') { const r = run.factions[e.owner]; G.notices.push({ title: AS.PERS_NAMES[r.pers] + ' ADOPTS', text: AS.DIRECTIVES[e.id].name, t: 3.5, max: 3.5 }); } break;
+        case 'salvage': if (mine && s) FX.float('galaxy', s.x, s.y + 8, '+$' + e.money + ' SALVAGE', 31, 1.8); break;
+        case 'demolish': if (mine && !e.auto) snd('remove'); break;
         case 'depart': if (mine) snd(e.mode === 'move' ? 'depart' : 'charge'); break;
         case 'arrive': break;
         case 'battle':
@@ -111,7 +114,8 @@
             AS.Sfx.play(e.owner === 0 ? 'lost' : 'eliminated');
             FX.shake(e.owner === 0 || e.by === 0 ? 1.6 : 0.6);
             const L2 = run.factions[e.owner], B = run.factions[e.by];
-            G.notices.push({ title: 'ELIMINATED', text: L2.short + ' BY ' + B.short, t: 5, max: 5 });
+            G.notices.push({ title: 'ELIMINATED' + (e.freed ? ': ' + e.freed + ' SYSTEMS BREAK AWAY' : ''), text: L2.short + ' BY ' + B.short, t: 6, max: 6 });
+            if (e.by === 0) G.showToast('CAPITAL TAKEN: $' + e.loot + ' PLUNDERED' + (e.freed ? '. THEIR OTHER ' + e.freed + ' SYSTEMS ARE UP FOR GRABS' : ''), 22);
           }
           break;
         case 'warn': if (e.fid === 0) snd(e.kind === 'inc' ? 'alarm' : 'warning'); break;

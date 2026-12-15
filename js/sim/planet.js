@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/planet.js
+/* ATLAS SYNDICATE v8 — sim/planet.js
    The planet cross-section (Turmoil-style, but nothing is hidden): a strip of surface building slots
    above a grid of layered rock. Hardness 0-2 makes drilling dearer; 3 is a barrier that cannot be
    drilled. Deposits of crude, ice and gold sit at visible depths; deeper ones are richer.
@@ -156,7 +156,7 @@
   S.drillPrice = function (f, p, path) {
     let c = 0;
     for (const i of path) c += C.ground.hardCost[S.rockAt(p, i)] || 99;
-    return Math.ceil(c * C.ground.drillCost);
+    return Math.ceil(c * C.ground.drillCost * (f && f.mods ? f.mods.drill : 1));
   };
   /** Checks a drill path: starts under the slot, steps one cell at a time, never repeats, never hits a
    *  barrier, and ends in a deposit of the extractor's resource. Returns {ok, reason, cost, dep}. */
@@ -225,5 +225,36 @@
     for (let c = best; c >= 0; c = fld.prev[c]) path.push(c);
     path.reverse();
     return { path, cost: S.drillPrice(f, p, path) };
+  };
+  /** The shaft an extractor would get from "DRILL FOR ME": the untapped deposit that pays its drilling back best. */
+  S.autoDrill = function (run, f, p, b) {
+    if (!b || b.drill || AS.BLD[b.kind].role !== 'ext') return null;
+    let best = null, bs = -Infinity;
+    for (const d of p.deposits) {
+      if (d.res !== AS.BLD[b.kind].res || d.amount <= 0) continue;
+      const r = S.bestDrill(run, f, p, b.slot, d);
+      if (!r) continue;
+      const shared = p.blds.some(x => x.drill && x.drill.dep === d.id) ? 0.5 : 1;
+      const score = Math.min(60, d.amount * shared / S.extRate(f, d)) * S.extRate(f, d) * AS.STOCK[AS.RES[d.res].out].price - r.cost;
+      if (score > bs) { bs = score; best = Object.assign({ dep: d }, r); }
+    }
+    return best;
+  };
+  /** Where an extractor's conveyor would go from "CONNECT": a processor with room, else a linked port, else a new processor. */
+  S.autoConnect = function (run, f, s, pi, b) {
+    const R = AS.RES[AS.BLD[b.kind].res], p = s.planets[pi];
+    if (!R || !R.proc || b.out) return null;
+    const fl = S.sysFlow(run, s), room = q => C.econ.procCap * S.lvlMult(q) - fl.B[q.id].input;
+    const q = p.blds.filter(x => x.kind === R.proc).sort((a, c) => room(c) - room(a))[0];
+    if (q && room(q) > 0.5) return { to: { b: q.id }, cost: AS.COSTS.conveyor, label: 'CONNECT TO ' + AS.BLD[R.proc].name };
+    for (const pw of S.portsOf(s, pi)) {
+      const o = s.planets[S.otherPlanet(pw, pi)], link = o.portIn[pw.id], lq = link && S.bldById(o, link.b);
+      if (lq && lq.kind === R.proc && room(lq) > 0.5) return { to: { p: pw.id }, cost: AS.COSTS.conveyor, label: 'CONNECT TO PORT' };
+    }
+    const used = new Set(p.blds.map(x => x.slot));
+    let slot = -1;
+    for (let i = 0; i < S.slotCount(p); i++) if (!used.has(i) && (slot < 0 || Math.abs(i - b.slot) < Math.abs(slot - b.slot))) slot = i;
+    if (slot >= 0) return { build: R.proc, slot, cost: S.bldCost(R.proc, f) + AS.COSTS.conveyor, label: 'ADD ' + AS.BLD[R.proc].name + ' AND CONNECT' };
+    return q ? { to: { b: q.id }, cost: AS.COSTS.conveyor, label: 'CONNECT TO ' + AS.BLD[R.proc].name } : null;
   };
 })(globalThis.AS = globalThis.AS || {});

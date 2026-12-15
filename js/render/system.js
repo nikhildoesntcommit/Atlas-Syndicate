@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/system.js
+/* ATLAS SYNDICATE v8 — render/system.js
    The system view: the star and its planets on slow cosmetic orbits, and the pathways between them.
    A pathway is only a road: it shows cargo moving (and how much per cycle) only when something flows.
    Each planet carries a summary row: what it extracts, what it processes, and a status light. */
@@ -15,9 +15,10 @@
     const left = G.mapLeft(), top = G.HUD_H + 4, bottom = G.mapBottom() - 4, aw = G.W - left;
     const cx = Math.round(left + aw / 2), cy = Math.round((top + bottom) / 2) - 6;
     const rmax = Math.min(aw / 2 - 34, (bottom - top) / 2 / TILT - 30), r0 = 40;
+    const grow = Math.min(1.6, Math.max(1, (bottom - top) / 190));
     const nodes = s.planets.map((p, i) => {
       const r = r0 + (rmax - r0) * p.orbit, a = p.phase + run.t * TAU / p.period;
-      return { idx: i, x: Math.round(cx + Math.cos(a) * r), y: Math.round(cy + Math.sin(a) * r * TILT), r, a, size: Math.min(p.size, 11), p };
+      return { idx: i, x: Math.round(cx + Math.cos(a) * r), y: Math.round(cy + Math.sin(a) * r * TILT), r, a, size: Math.round(Math.min(p.size, 11) * grow), p };
     });
     return { cx, cy, nodes, left, top, bottom };
   };
@@ -38,6 +39,17 @@
     return worst;
   };
 
+  let glowC = null;
+  function glow() {   // the star's light on the dust around it
+    if (glowC) return glowC;
+    glowC = AS.Spr.mkCanvas(128, 80);
+    const x = glowC.getContext('2d');
+    for (let py = 0; py < 80; py++) for (let px = 0; px < 128; px++) {
+      const v = 1 - Math.hypot((px - 64) / 64, (py - 40) / 40);
+      if (v * 1.1 > U.bayer(px, py) / 16 + 0.06) { x.fillStyle = PAL[v > 0.55 ? 9 : v > 0.3 ? 8 : 15]; x.fillRect(px, py, 1, 1); }
+    }
+    return glowC;
+  }
   SV.draw = function (ctx, run, s, time, interactive) {
     const L = SV.layout(run, s), fl = S.sysFlow(run, s);
     for (const n of L.nodes) {
@@ -45,6 +57,7 @@
       ctx.fillStyle = PAL[3];
       for (let i = 0; i < steps; i++) { if (i % 3 === 2) continue; const a = i / steps * TAU; ctx.fillRect(Math.round(L.cx + Math.cos(a) * n.r), Math.round(L.cy + Math.sin(a) * n.r * TILT), 1, 1); }
     }
+    ctx.drawImage(glow(), L.cx - 64, L.cy - 40);
     ctx.drawImage(AS.Spr.star, L.cx - 20, L.cy - 20);
     // pathways
     for (const pw of s.pathways) {

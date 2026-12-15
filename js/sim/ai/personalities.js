@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/ai/personalities.js
+/* ATLAS SYNDICATE v8 — sim/ai/personalities.js
    A personality is nothing but a set of weights on the shared scoring in ai/brain.js.
    There are no per-personality scripts: the Warlord and the Turtle run exactly the same code. */
 (function (AS) {

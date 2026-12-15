@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/economy.js
+/* ATLAS SYNDICATE v8 — sim/economy.js
    The economy, in one loop:
      ICE  -> ice drill -> conveyor -> water plant -> WATER -> greenhouse / livestock farm -> FOOD -> workers
      CRUDE -> fuel pump -> conveyor -> refinery -> FUEL -> the military (it fights at the share of fuel it gets)
@@ -13,12 +13,41 @@
 
   const U = AS.U, C = AS.CONFIG, S = AS.S, E = C.econ;
 
-  /* ---------- modifiers (the only one left is Hard's stated rival bonus) ---------- */
+  /* ---------- modifiers: a faction's directives, plus Hard's stated rival bonus ---------- */
   S.recomputeMods = function (run, f) {
-    const m = { extract: 1 };
+    const m = { extract: 1, gold: 1, build: 1, drill: 1, farm: 1, eat: 1, unit: 1, att: 1, def: 1, speed: 1, fuel: 1, buy: 1, tax: 0, salvage: 0, shield: 0, keepShield: 0, scan: 0 };
     if (f.id !== 0) m.extract = AS.DIFFICULTY[run.diff].income;
+    for (const id of f.perks || []) {
+      const d = AS.DIRECTIVES[id];
+      if (d) for (const k in d.mods) { if (AS.MOD_ADD[k]) m[k] += d.mods[k]; else m[k] *= d.mods[k]; }
+    }
     f.mods = m;
     return m;
+  };
+
+  /* ---------- directives ---------- */
+  const DT = C.directives.at;
+  /** How many directives a faction may still pick right now. */
+  S.directivesDue = (run, f) => Math.max(0, DT.filter(t => run.t >= t).length - f.perks.length);
+  /** The three on offer (one per branch) for a faction's next pick: fixed by the galaxy's seed, so a shared code offers the same. */
+  S.directiveOffer = function (run, f) {
+    const n = f.perks.length;
+    if (n >= DT.length) return [];
+    const rng = U.rng((run.seed ^ Math.imul(f.id + 1, 0x51ed270b) ^ Math.imul(n + 1, 0x2545f491)) >>> 0);
+    return Object.keys(AS.BRANCHES).map(b => { const l = AS.DIRECTIVE_KEYS.filter(k => AS.DIRECTIVES[k].branch === b && f.perks.indexOf(k) < 0); return l[Math.floor(rng() * l.length)]; });
+  };
+  /** WAR CHEST pays by when the directive was offered, so waiting to pick it gains nothing. */
+  S.chestValue = f => Math.round(C.directives.chest * DT[Math.min(f.perks.length, DT.length - 1)] / 60 / 10) * 10;
+  S.takeDirective = function (run, fid, id) {
+    const f = run.factions[fid];
+    if (!S.directivesDue(run, f)) return { ok: false, reason: 'nodirective' };
+    if (S.directiveOffer(run, f).indexOf(id) < 0) return { ok: false, reason: 'invalid' };
+    if (AS.DIRECTIVES[id].chest) f.money += S.chestValue(f);
+    f.perks.push(id);
+    S.recomputeMods(run, f);
+    run.fx.push({ type: 'directive', owner: fid, id });
+    S.logMoment(run, f.short + ' ADOPTS ' + AS.DIRECTIVES[id].name, fid === 0 ? 'good' : 'info', fid);
+    return { ok: true, id };
   };
 
   /* ---------- helpers ---------- */
@@ -29,7 +58,11 @@
   function pay(f, c) { c = c || 0; if (!S.canPay(f, c)) return false; f.money -= c; f.stats.spent += c; return true; }
   S.pay = pay;
   const short = c => ({ ok: false, reason: 'cost', cost: c });
-  S.bldCost = kind => AS.BLD[kind].cost;
+  /* every price a faction pays goes through these, so directives apply to all of them */
+  S.bldCost = (kind, f) => Math.round(AS.BLD[kind].cost * (f ? f.mods.build : 1));
+  S.upgCost = (kind, lvl, f) => Math.round(AS.upgPrice(kind, lvl) * (f ? f.mods.build : 1));
+  S.levy = f => E.levy + (f ? f.mods.tax : 0);
+  S.eatRate = f => E.eat * (f ? f.mods.eat : 1);
   S.pathwaySlots = () => E.maxPathways;
   S.pathwayById = (sys, id) => sys.pathways.find(p => p.id === id) || null;
   S.portsOf = (sys, pi) => sys.pathways.filter(p => p.a === pi || p.b === pi);
@@ -144,7 +177,7 @@
           out[AS.RES[st.res].out] += v;
         } else if (st.role === 'farm') {
           if (!st.staffed) { st.status = 'nocrew'; st.reason = NOCREW; continue; }
-          const w = R.water * S.lvlMult(b), fd = R.food * S.lvlMult(b) * S.procBonus(p, b.kind);
+          const w = R.water * S.lvlMult(b), fd = R.food * S.lvlMult(b) * S.procBonus(p, b.kind) * (f ? f.mods.farm : 1);
           st.water = w; st.potential = fd; st.output = fd * frac; st.rate = w * frac;
           farmWater += w; farmFood += fd;
           if (frac <= 1e-6) { st.status = 'idle'; st.reason = 'IDLE: NO WATER. BUILD AN ICE DRILL AND A WATER PLANT, OR BUY WATER'; }
@@ -157,16 +190,28 @@
   };
 
   /* ---------- military power ---------- */
-  S.rawPower = u => (u ? (u.ship || 0) * AS.UNITS.ship.power + (u.destroyer || 0) * AS.UNITS.destroyer.power + (u.cannon || 0) * AS.UNITS.cannon.power : 0);
+  const UN = AS.UNITS;
+  /** A stack's attack strength and its defence strength, before fuel and directives. */
+  S.rawPower = u => (u ? (u.ship || 0) * UN.ship.att + (u.destroyer || 0) * UN.destroyer.att + (u.cannon || 0) * UN.cannon.att : 0);
+  S.rawDef = u => (u ? (u.ship || 0) * UN.ship.def + (u.destroyer || 0) * UN.destroyer.def + (u.cannon || 0) * UN.cannon.def : 0);
   S.unitCount = u => (u ? (u.ship || 0) + (u.destroyer || 0) + (u.cannon || 0) : 0);
   S.fuelEff = (run, owner) => (owner >= 0 ? run.factions[owner].fuelEff : 1);
-  /** Power of a system's garrison alone (independents need no fuel). Only these units can be sent away. */
-  S.garPower = (run, s) => S.rawPower(s.gar) * S.fuelEff(run, s.owner);
-  /** A capital's planetary shield: fixed extra defence until the 18:00 endgame. It never moves and never dies. */
-  S.shield = (run, s) => (s.owner >= 0 && s.capital === s.owner && run.t < C.game.endgame ? C.game.capitalShield : 0);
-  /** Everything an attacker has to beat: the garrison plus any shield. */
-  S.sysPower = (run, s) => S.garPower(run, s) + S.shield(run, s);
-  S.armyPower = (run, a) => S.rawPower(a.units) * S.fuelEff(run, a.owner);
+  /** What one raw point of a faction's attack or defence is really worth: fuel times directives. */
+  S.attEff = (run, o) => (o >= 0 ? run.factions[o].fuelEff * run.factions[o].mods.att : 1);
+  S.defEff = (run, o) => (o >= 0 ? run.factions[o].fuelEff * run.factions[o].mods.def : 1);
+  /** Attack strength waiting in a garrison (what could march), and what the same units defend with at home. */
+  S.garPower = (run, s) => S.rawPower(s.gar) * S.attEff(run, s.owner);
+  S.garDef = (run, s) => S.rawDef(s.gar) * S.defEff(run, s.owner);
+  /** Planetary shields: every capital has one until the 18:00 endgame; SHIELD GRID adds more. They never move and never die. */
+  S.capitalShield = t => C.game.capitalShield + C.game.shieldGrowth * Math.max(0, Math.floor((Math.min(t, C.game.endgame) - C.game.protect) / 60));
+  S.shield = function (run, s) {
+    if (s.owner < 0) return 0;
+    const m = run.factions[s.owner].mods;
+    return (s.capital === s.owner && (run.t < C.game.endgame || m.keepShield) ? S.capitalShield(run.t) : 0) + Math.round(m.shield * S.capitalShield(run.t));
+  };
+  /** Everything an attacker has to beat: the garrison's defence plus any shield. */
+  S.sysPower = (run, s) => S.garDef(run, s) + S.shield(run, s);
+  S.armyPower = (run, a) => S.rawPower(a.units) * S.attEff(run, a.owner);
   /** Everything a faction has: garrisons plus armies on the move. */
   S.militaryUnits = function (run, fid) {
     const u = { ship: 0, destroyer: 0, cannon: 0 };
@@ -175,15 +220,24 @@
     for (const a of run.armies) if (a.owner === fid) add(a.units);
     return u;
   };
-  S.militaryPower = (run, fid) => S.rawPower(S.militaryUnits(run, fid)) * S.fuelEff(run, fid);
-  S.fuelNeed = function (run, fid) { const u = S.militaryUnits(run, fid); let n = 0; for (const k of AS.UNIT_KEYS) n += u[k] * AS.UNITS[k].fuel; return n; };
-  /** The survivors of a stack that has `power` raw power left: keep the biggest units first.
-   *  (Greedy from the biggest unit down is optimal for unit sizes 10, 5 and 1.) */
-  S.survivors = function (u, power) {
-    let left = Math.floor(Math.max(0, power) + 1e-6);
-    const out = { ship: 0, destroyer: 0, cannon: 0 };
-    for (const k of ['cannon', 'destroyer', 'ship']) { const n = Math.min(u[k] || 0, Math.floor(left / AS.UNITS[k].power)); out[k] = n; left -= n * AS.UNITS[k].power; }
-    return out;
+  S.militaryPower = (run, fid) => S.rawPower(S.militaryUnits(run, fid)) * S.attEff(run, fid);
+  S.fuelNeed = function (run, fid) { const u = S.militaryUnits(run, fid); let n = 0; for (const k of AS.UNIT_KEYS) n += u[k] * AS.UNITS[k].fuel; return n * run.factions[fid].mods.fuel; };
+  /** The survivors of a stack with `power` raw strength left, counted by key ('att' for a winning attacker, 'def'
+   *  for a holding defender): the best-fitting mix, preferring the most strength, then the fewest losses in money. */
+  S.survivors = function (u, power, key) {
+    key = key || 'att';
+    const left = Math.floor(Math.max(0, power) + 1e-6);
+    let best = { ship: 0, destroyer: 0, cannon: 0 }, bs = -1;
+    const [A, B] = UN.cannon[key] >= UN.destroyer[key] ? ['cannon', 'destroyer'] : ['destroyer', 'cannon'];
+    const hi = Math.min(u[A] || 0, Math.floor(left / UN[A][key]));
+    for (let a = hi; a >= 0 && a > hi - 13; a--) {   // a dozen steps down covers every remainder of the smaller unit
+      let r = left - a * UN[A][key];
+      const b = Math.min(u[B] || 0, Math.floor(r / UN[B][key])); r -= b * UN[B][key];
+      const c = Math.min(u.ship || 0, r); r -= c;
+      const score = (left - r) * 1000 + a * UN[A].cost / 100 + b * UN[B].cost / 100;
+      if (score > bs) { bs = score; best = { ship: c, destroyer: 0, cannon: 0 }; best[A] = a; best[B] = b; }
+    }
+    return best;
   };
   /** Use newly arrived fuel to bring a fleet that ran short back to full power. */
   S.refuel = function (f) {
@@ -204,11 +258,11 @@
       inc.gold += fl.out.gold; inc.water += fl.out.water; inc.fuel += fl.out.fuel;
       farmW += fl.farmWater; farmF += fl.farmFood;
     }
-    inc.money = E.levy * sys;
+    inc.money = S.levy(f) * sys;
     const frac = farmW > 0 ? Math.min(1, (f.water + inc.water) / farmW) : 1;
     inc.food = farmF * frac;
     const workers = S.workers(run, f.id), fuelNeed = S.fuelNeed(run, f.id);
-    const outc = { money: 0, gold: 0, water: farmW * frac, food: workers * E.eat, fuel: fuelNeed };
+    const outc = { money: 0, gold: 0, water: farmW * frac, food: workers * S.eatRate(f), fuel: fuelNeed };
     const res = {}, warn = [];
     for (const k of AS.STOCK_KEYS) {
       const net = inc[k] - outc[k];
@@ -228,6 +282,7 @@
   /* ---------- the cycle ---------- */
   S.cycle = function (run) {
     run.cycleN++;
+    for (const k in run.market) run.market[k] += (1 - run.market[k]) * C.market.recover;
     for (const f of run.factions) {
       if (!f.alive) continue;
       const got = { money: 0, gold: 0, water: 0, food: 0, fuel: 0 };
@@ -244,7 +299,7 @@
         farmW += fl.farmWater; farmF += fl.farmFood;
         if (fl.out.gold + fl.out.water + fl.out.fuel + fl.out.food > 0.5) run.fx.push({ type: 'yield', sys: s.id, owner: f.id, out: fl.out });
       }
-      got.money = E.levy * sys;
+      got.money = S.levy(f) * sys;
       f.money += got.money; f.gold += got.gold; f.water += got.water; f.fuel += got.fuel;
       // farms drink water and grow food
       const frac = farmW > 0 ? Math.min(1, f.water / farmW) : 1;
@@ -254,7 +309,7 @@
       if (farmW > 0 && frac < 1 && f.farmFrac >= 1) run.fx.push({ type: 'nowater', owner: f.id });
       f.farmFrac = frac;
       // Workers first lose output, then leave only after a sustained shortage.
-      const workers = own.reduce((a, s) => a + s.workers, 0), eat = workers * E.eat;
+      const workers = own.reduce((a, s) => a + s.workers, 0), eat = workers * S.eatRate(f);
       let fed = 1;
       if (f.food >= eat) f.food -= eat;
       else { fed = eat > 0 ? f.food / eat : 1; f.food = 0; }
@@ -284,33 +339,70 @@
     }
   };
 
-  /* ---------- market: fixed prices, buy and sell at the same price ---------- */
+  /* ---------- the market: one galaxy-wide price per good, moved by everybody's trades ---------- */
+  S.newMarket = () => ({ water: 1, food: 1, fuel: 1 });
+  const MK = C.market;
+  /** The going rate. Gold is fixed (bar a Gold Rush); the rest is the base price times the market index. */
   S.price = function (run, res) {
     let p = AS.STOCK[res] ? AS.STOCK[res].price : 0;
-    if (res === 'gold') for (const e of run.events.active) if (e.type === 'boom') p *= AS.EVENTS.boom.value;
+    if (res === 'gold') { for (const e of run.events.active) if (e.type === 'boom') p *= AS.EVENTS.boom.value; }
+    else if (run.market && run.market[res]) p *= run.market[res];
     return p;
   };
-  /** qty > 0 buys, qty < 0 sells (whole units). */
+  /** What one unit sells for right now. */
+  S.sellPrice = (run, res, f) => (res === 'gold' ? S.price(run, res) * (f ? f.mods.gold : 1) : S.price(run, res) * MK.spread);
+  /** Total money for a trade: what `qty` would cost to buy (qty > 0) or bring in (qty < 0). The price moves as you trade. */
+  S.quote = function (run, f, res, qty) {
+    if (res === 'gold') return qty < 0 ? -qty * S.sellPrice(run, res, f) : Infinity;
+    const D = MK.depth[res], p = S.price(run, res), n = Math.abs(qty);
+    return qty > 0 ? Math.ceil(p * D * (Math.exp(n / D) - 1) - 1e-9) : p * MK.spread * D * (1 - Math.exp(-n / D));
+  };
+  /** The most units `money` buys at the current price. */
+  S.affordable = function (run, res, money) {
+    if (res === 'gold' || money <= 0) return 0;
+    const D = MK.depth[res];
+    let n = Math.floor(D * Math.log(1 + money / (S.price(run, res) * D)));
+    while (n > 0 && S.quote(run, null, res, n) > money) n--;
+    return n;
+  };
+  /** qty > 0 buys, qty < 0 sells (whole units). Gold can only be sold. */
   S.trade = function (run, fid, res, qty) {
     const f = run.factions[fid];
     if (AS.MARKET_KEYS.indexOf(res) < 0 || !Number.isFinite(qty)) return { ok: false, reason: 'invalid' };
     qty = Math.trunc(qty);
     if (!qty) return { ok: false, reason: 'invalid' };
-    const price = S.price(run, res);
+    const move = k => { if (res !== 'gold') run.market[res] = U.clamp(run.market[res] * k, MK.lo, MK.hi); };
     if (qty > 0) {
-      const c = Math.ceil(qty * price);
+      if (res === 'gold') return { ok: false, reason: 'goldbuy' };
+      qty = Math.min(qty, 2000);
+      const c = S.quote(run, f, res, qty);
       if (!pay(f, c)) return short(c);
       f[res] += qty;
+      move(Math.exp(qty / MK.depth[res]));
       if (res === 'fuel') S.refuel(f);
       run.fx.push({ type: 'trade', owner: fid, res, qty });
       return { ok: true, qty, money: -c };
     }
     const n = Math.min(-qty, Math.floor(f[res] + 1e-9));
     if (n <= 0) return { ok: false, reason: 'nothing' };
-    const v = n * price;
+    const v = S.quote(run, f, res, -n);
     f[res] -= n; f.money += v; f.stats.sold += v;
+    if (res !== 'gold') move(Math.exp(-n / MK.depth[res]));
     run.fx.push({ type: 'trade', owner: fid, res, qty: -n });
     return { ok: true, qty: -n, money: v };
+  };
+  /** Buys food, water and fuel just before they run out (the player's AUTO-SUPPLY; rivals use it too). */
+  S.autoSupply = function (run, f, fc, reserve, caps) {
+    const bought = {};
+    const topUp = (res, cycles, cap) => {
+      const need = Math.ceil(Math.max(0, -fc[res].net * cycles - f[res])), can = S.affordable(run, res, Math.max(0, f.money - reserve) * cap), n = Math.min(need, can);
+      if (n >= 1 && S.act(run, f.id, 'trade', { res, qty: n }).ok) bought[res] = n;
+    };
+    caps = caps || { food: 0.6, fuel: 0.4, water: 0.3 };
+    if (fc.food.net < 0 && f.food < -fc.food.net * 3) topUp('food', 5, caps.food);
+    if (fc.fuel.net < 0 && (f.fuelEff < 1 || f.fuel < -fc.fuel.net * 3)) topUp('fuel', 5, caps.fuel);
+    if (fc.farmWater > 0 && fc.water.net < 0 && f.water < -fc.water.net * 2) topUp('water', 3, caps.water);
+    return bought;
   };
 
   /* ---------- building actions (validated; return {ok, reason}) ---------- */
@@ -323,7 +415,7 @@
     if (!AS.BLD[kind]) return { ok: false, reason: 'invalid' };
     if (!(slot >= 0 && slot < S.slotCount(p, f)) || slot !== Math.floor(slot)) return { ok: false, reason: 'slot' };
     if (S.bldAt(p, slot)) return { ok: false, reason: 'slotused' };
-    const c = S.bldCost(kind);
+    const c = S.bldCost(kind, f);
     if (!pay(f, c)) return short(c);
     const b = { id: run.nextId++, slot, kind, lvl: 1, drill: null, out: null };
     p.blds.push(b);
@@ -402,7 +494,7 @@
     for (const x of p.blds) if (x.out && x.out.b === b.id) x.out = null;
     for (const k in p.portIn) if (p.portIn[k].b === b.id) delete p.portIn[k];
     s.workers = Math.min(s.workers, S.crewNeed(s));   // its crew leaves with it
-    const back = Math.round(AS.BLD[b.kind].cost * 0.4);
+    const back = Math.round(S.bldCost(b.kind, f) * 0.4);
     f.money += back;
     run.fx.push({ type: 'demolish', sys: sysId, owner: fid, planet: pi });
     return { ok: true, refund: back };
@@ -414,7 +506,7 @@
     const b = S.bldById(p, bldId);
     if (!b) return { ok: false, reason: 'invalid' };
     if ((b.lvl || 1) >= C.upgrade.max) return { ok: false, reason: 'maxed' };
-    const c = AS.upgPrice(b.kind, b.lvl || 1);
+    const c = S.upgCost(b.kind, b.lvl || 1, f);
     if (!pay(f, c)) return short(c);
     b.lvl = (b.lvl || 1) + 1;
     f.stats.upgrades++;
@@ -449,8 +541,8 @@
   };
 
   /* ---------- the military shop ---------- */
-  S.unitCost = function (run, kind) {
-    let c = AS.UNITS[kind].cost;
+  S.unitCost = function (run, kind, f) {
+    let c = AS.UNITS[kind].cost * (f ? f.mods.unit : 1);
     for (const e of run.events.active) if (e.type === 'mercs') c *= AS.EVENTS.mercs.price;
     return Math.round(c);
   };
@@ -459,15 +551,25 @@
     if (!s) return { ok: false, reason: 'notyours' };
     if (!AS.UNITS[kind]) return { ok: false, reason: 'invalid' };
     n = Math.trunc(U.fin(n, 1));
-    if (!(n >= 1 && n <= 50)) return { ok: false, reason: 'invalid' };
-    const c = S.unitCost(run, kind) * n;
+    if (!(n >= 1 && n <= 999)) return { ok: false, reason: 'invalid' };
+    const c = S.unitCost(run, kind, f) * n;
     if (!pay(f, c)) return short(c);
     s.gar[kind] += n;
     f.stats.military += c;
     run.fx.push({ type: 'unit', sys: sysId, owner: fid, kind, n });
     return { ok: true, n, cost: c };
   };
-  S.buyPrice = function (run, f, sys) { return Math.round(C.buy.base * Math.pow(C.buy.growth, S.ownCount(run, f.id)) + C.buy.perPower * S.rawPower(sys.gar)); };
+  S.buyPrice = function (run, f, sys) { return Math.round((C.buy.base * Math.pow(C.buy.growth, S.ownCount(run, f.id)) + C.buy.perPower * S.rawDef(sys.gar)) * f.mods.buy); };
+  /** Governors: an appointed system (or, with sys < 0, every system now and later) builds its own economy each cycle. */
+  S.setGovernor = function (run, fid, sysId, on) {
+    const f = run.factions[fid];
+    if (sysId < 0) { f.govAll = !!on; for (const s of run.systems) if (s.owner === fid) s.gov = !!on; return { ok: true, on: !!on }; }
+    const s = ownSys(run, fid, sysId);
+    if (!s) return { ok: false, reason: 'notyours' };
+    s.gov = !!on;
+    if (!on) f.govAll = false;
+    return { ok: true, on: !!on };
+  };
   S.buySystem = function (run, fid, sysId) {
     const f = run.factions[fid], s = run.systems[sysId];
     if (!s || s.owner !== -1) return { ok: false, reason: 'notneutral' };
@@ -475,7 +577,7 @@
     if (run.coalition && run.coalition.target === fid && run.t < run.coalition.until) return { ok: false, reason: 'sanction' };
     const c = S.buyPrice(run, f, s);
     if (!pay(f, c)) return short(c);
-    s.owner = fid; s.gar = { ship: 0, destroyer: 0, cannon: 0 }; s.lastCaptured = run.t;
+    s.owner = fid; s.gar = { ship: 0, destroyer: 0, cannon: 0 }; s.lastCaptured = run.t; s.gov = !!f.govAll;
     f.stats.bought++;
     run.fx.push({ type: 'bought', sys: sysId, owner: fid });
     S.logMoment(run, f.short + ' BOUGHT ' + s.name, fid === 0 ? 'good' : 'info', fid);

@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/sprites.js
+/* ATLAS SYNDICATE v8 — render/sprites.js
    All pixel art, generated in code (unchanged v4 generators): painter helpers, facility art, freighters,
    icons, the star, and planets that rotate under a moving day/night terminator. v5 adds faction icons
    and map status badges in the same style. */
@@ -385,6 +385,58 @@
     return e.c;
   };
   /** Gas giant ring, split so the far half is drawn behind the planet and the near half in front. */
+  /* ---------- the title globe: the same idea as the planets above, at key-art size ---------- */
+  let globe = null;
+  Spr.globe = function (R, time) {
+    const W = 512, H = 256, S = R * 2 + 1;
+    if (!globe || globe.R !== R) {
+      const tex = globe ? globe.tex : new Uint8Array(W * H), city = globe ? globe.city : new Uint8Array(W * H);
+      if (!globe) {
+        const vn = (x, y, z, s) => {   // value noise on the sphere, so there is no seam and no pinching
+          const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = t => t * t * (3 - 2 * t), fx = f(x - X), fy = f(y - Y), fz = f(z - Z);
+          const h = (a, b, c) => U.hash2(X + a + (Z + c) * 57, Y + b, s), m = (a, b, t) => a + (b - a) * t;
+          return m(m(m(h(0, 0, 0), h(1, 0, 0), fx), m(h(0, 1, 0), h(1, 1, 0), fx), fy), m(m(h(0, 0, 1), h(1, 0, 1), fx), m(h(0, 1, 1), h(1, 1, 1), fx), fy), fz);
+        };
+        for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+          const lat = (v / H - 0.5) * Math.PI, lon = u / W * TAU, x = Math.cos(lat) * Math.cos(lon) + 5, y = Math.sin(lat) + 5, z = Math.cos(lat) * Math.sin(lon) + 5;
+          const land = vn(x * 1.7, y * 1.7, z * 1.7, 11) * 0.55 + vn(x * 4, y * 4, z * 4, 12) * 0.28 + vn(x * 9, y * 9, z * 9, 13) * 0.17;
+          const cloud = vn(x * 2.5, y * 6, z * 2.5, 21) * 0.6 + vn(x * 8, y * 14, z * 8, 22) * 0.4, ice = Math.abs(lat) + (land - 0.5) * 0.8 > 1.18;
+          const i = v * W + u;
+          tex[i] = ice ? 4 : land > 0.6 ? 3 : land > 0.52 ? 2 : land > 0.485 ? 1 : 0;
+          if (cloud > 0.64) tex[i] += 8;
+          // towns gather where people would: on low ground, in clusters
+          city[i] = tex[i] % 8 > 0 && tex[i] % 8 < 4 && vn(x * 7, y * 7, z * 7, 31) > 0.55 && U.hash2(u, v, 33) > 0.80 ? (U.hash2(u, v, 34) > 0.7 ? 2 : 1) : 0;
+        }
+      }
+      const U0 = new Int16Array(S * S), V0 = new Int16Array(S * S).fill(-1), lit = new Float32Array(S * S);
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const nx = (x - R) / R, ny = (y - R) / R, q = nx * nx + ny * ny, i = y * S + x;
+        if (q > 1) continue;
+        const nz = Math.sqrt(1 - q), ty = ny * 0.93 - nx * 0.37, tx = nx * 0.93 + ny * 0.37;   // a tilted axis
+        U0[i] = Math.floor(Math.atan2(tx, nz) / TAU * W + W) % W; V0[i] = clamp(Math.floor((Math.asin(clamp(ty, -1, 1)) / Math.PI + 0.5) * H), 0, H - 1);
+        lit[i] = nx * -0.80 + ny * -0.46 + nz * 0.26;
+      }
+      const c = mkCanvas(S, S);
+      globe = { R, tex, city, U0, V0, lit, c, x: c.getContext('2d'), rot: -1 };
+    }
+    const rot = Math.floor(time * 2.2) % W;
+    if (globe.rot === rot) return globe.c;
+    globe.rot = rot;
+    const RAMP = [[1, 23, 24, 25, 25], [0, 19, 20, 21, 22], [0, 19, 27, 28, 29], [0, 8, 9, 10, 11], [1, 24, 25, 26, 31]], CLOUD = [2, 24, 25, 26, 7];
+    const img = globe.x.createImageData(S, S), d = img.data;
+    for (let i = 0; i < S * S; i++) {
+      const v = globe.V0[i];
+      if (v < 0) continue;
+      const x = i % S, y = (i / S) | 0, t = v * W + (globe.U0[i] + rot) % W, l = globe.lit[i], k = globe.tex[t], dith = bayer(x, y) / 16 - 0.5;
+      let col = (k > 7 ? CLOUD : RAMP[k])[clamp(Math.floor(l * 4.6 + 0.9 + dith * 0.9), 0, 4)];
+      if (l < -0.02 && k < 8 && globe.city[t]) col = globe.city[t] > 1 ? 14 : l < -0.1 ? 13 : 12;
+      const rgb = RGB[col], p = i * 4;
+      d[p] = rgb[0]; d[p + 1] = rgb[1]; d[p + 2] = rgb[2]; d[p + 3] = 255;
+    }
+    globe.x.putImageData(img, 0, 0);
+    return globe.c;
+  };
+
   Spr.drawRing = function (ctx, b, front) {
     const R = b.size, cx = Math.round(b.sx), cy = Math.round(b.sy);
     for (let i = 0; i < 80; i++) {

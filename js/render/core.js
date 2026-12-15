@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/core.js
+/* ATLAS SYNDICATE v8 — render/core.js
    Client state (AS.G), the integer-scaled adaptive layout (from v4), the galaxy camera and
    immediate-mode UI primitives: riveted plates, hazard stripes, buttons, tooltips. */
 (function (AS) {

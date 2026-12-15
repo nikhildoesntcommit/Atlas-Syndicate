@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/debug.js
+/* ATLAS SYNDICATE v8 — render/debug.js
    ?aidebug: for every AI faction, its current plan (target, staging system, power needed vs gathered),
    its stocks and income, and its last ten decisions with their scores. Key D hides/shows it.
    Read-only: it looks at the same state the AI wrote, nothing more. */

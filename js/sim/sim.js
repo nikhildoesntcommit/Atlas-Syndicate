@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/sim.js
+/* ATLAS SYNDICATE v8 — sim/sim.js
    The run: creation, fair setup, the fixed-step update, fog of war, threat and shortage warnings,
    coalitions against a leader, win and loss, history for the end report, save/load, hashing and
    invariant checks. Pure simulation: no DOM, runs identically in the browser and in Node. */
@@ -13,7 +13,7 @@
       id: i, name: def.name, short: def.short, pers, col: def.col, dark: def.dark, deep: def.deep, icon: def.icon,
       money: st.money, gold: st.gold, water: st.water, food: st.food, fuel: st.fuel,
       fuelEff: 1, fuelNeed: 0, farmFrac: 1, hungry: 0,
-      alive: true, capital: -1, mods: null,
+      alive: true, capital: -1, mods: null, perks: [], govAll: false,
       lastWin: -999, lastDefeat: -999, outAt: 0, outBy: -1, lastCycle: { income: 0, got: null },
       stats: { income: 0, sold: 0, spent: 0, military: 0, upgrades: 0, lost: 0, killed: 0, captured: 0, systemsLost: 0, defended: 0, failed: 0, attacks: 0,
         attacked: 0, bought: 0, eliminated: 0, peakSystems: 1, peakPower: 0, starved: 0,
@@ -32,7 +32,7 @@
       cycleT: 0, cycleN: 0, phase: 'setup', systems: [], lanes: [], factions: [], armies: [],
       hist: [], log: [], battleLog: [], fx: [], warnings: [], warnHist: [], watch: {}, over: false, winner: -1, overReason: '', started: false,
       slot0: opts.slot0 || null, noCoalition: !!opts.noCoalition, endOnPlayerLoss: opts.endOnPlayerLoss !== undefined ? !!opts.endOnPlayerLoss : !opts.slot0,
-      coalition: null, coalitionCool: 0, coalitions: [],
+      coalition: null, coalitionCool: 0, coalitions: [], market: S.newMarket(),
       stats: { warnedAttacks: 0, massWarned: 0, attacksOnPlayer: 0, firstAttackAny: 0, firstAttackOnPlayer: 0, leaders: {} },
     };
     run.rng = U.rngFrom(run.rs);
@@ -71,12 +71,13 @@
 
   /* ---------- fog of war ---------- */
   S.visibility = function (run, fid) {
-    const key = run.steps + ':' + fid;
+    const key = run.steps + ':' + fid + ':' + (run.factions[fid].perks.length);
     run._vis = run._vis || {};
     const c = run._vis[fid];
     if (c && c.key === key) return c.v;
     const n = run.systems.length, v = new Uint8Array(n);
-    for (const s of run.systems) if (s.owner === fid) {
+    if (run.factions[fid].mods && run.factions[fid].mods.scan) v.fill(1);   // DEEP SCANNERS
+    else for (const s of run.systems) if (s.owner === fid) {
       v[s.id] = 1;
       for (let j = 0; j < n; j++) if (run.hops[s.id][j] <= 1) v[j] = 1;
     }
@@ -214,10 +215,11 @@
     run.t += dt; run.steps++;
     S.stepArmies(run, dt);
     run.cycleT += dt;
-    if (run.cycleT >= C.game.cycle) { run.cycleT -= C.game.cycle; S.cycle(run); }
+    if (run.cycleT >= C.game.cycle) { run.cycleT -= C.game.cycle; S.cycle(run); const p = run.factions[0]; if (p.alive && !p.ai) S.AI.govern(run, p); }
     S.stepEvents(run);
     if (run.t >= C.game.endgame && run.t - dt < C.game.endgame) { run.fx.push({ type: 'endgame' }); S.logMoment(run, '18:00 ENDGAME: CAPITAL SHIELDS ARE DOWN AND RIVALS GO FOR THE CAPITALS', 'warn', -1, true); }
     if (run.steps % 10 === 0) stepCoalition(run);
+    for (const t of C.directives.at) if (run.t >= t && run.t - dt < t) run.fx.push({ type: 'directiveDue', owner: 0 });
     for (const f of run.factions) if (f.alive && f.ai && run.t >= f.ai.next) S.AI.think(run, f);
     if (run.steps % 10 === 0) {
       updateWarnings(run, 0);
@@ -251,8 +253,16 @@
   /* ---------- save / load / determinism ---------- */
   const SKIP = { rng: 1, fx: 1, _vis: 1, _cache: 1, _dm: 1, dbg: 1 };
   S.serialize = run => JSON.stringify(run, (k, v) => (SKIP[k] || (k && k[0] === '_') ? undefined : v));
+  /** A game saved by v7 carries on in v8: same galaxy and fleets, with a fresh market and directives waiting to be picked. */
+  function upgrade7(run) {
+    run.v = 8;
+    run.market = S.newMarket();
+    for (const f of run.factions) { f.perks = []; f.govAll = false; }
+    if (run.coalition === undefined) run.coalition = null;
+  }
   S.deserialize = function (str) {
     const run = typeof str === 'string' ? JSON.parse(str) : str;
+    if (run && run.v === 7) upgrade7(run);
     if (!run || run.v !== AS.SAVE_VERSION) throw new Error('not a v' + AS.SAVE_VERSION + ' save');
     run.rng = U.rngFrom(run.rs);
     run.fx = [];
@@ -275,7 +285,9 @@
   };
   S.checkInvariants = function (run, fails) {
     const nF = run.factions.length;
+    for (const k in run.market) if (!(run.market[k] >= C.market.lo - 1e-9 && run.market[k] <= C.market.hi + 1e-9)) fails.push('market ' + k + ' ' + run.market[k]);
     for (const f of run.factions) {
+      if (f.perks.length > C.directives.at.length || new Set(f.perks).size !== f.perks.length) fails.push(f.short + ' directives ' + f.perks);
       for (const k of AS.STOCK_KEYS) { if (!Number.isFinite(f[k])) fails.push(f.short + ' ' + k + ' not finite'); else if (f[k] < -1e-6) fails.push(f.short + ' negative ' + k); }
       if (!(f.fuelEff >= 0 && f.fuelEff <= 1 + 1e-9)) fails.push(f.short + ' fuel efficiency ' + f.fuelEff);
       if (!(f.farmFrac >= 0 && f.farmFrac <= 1 + 1e-9)) fails.push(f.short + ' farm share');

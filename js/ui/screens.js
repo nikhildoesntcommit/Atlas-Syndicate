@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — ui/screens.js
+/* ATLAS SYNDICATE v8 — ui/screens.js
    Every menu screen, drawn in-canvas with the pixel fonts (v4's panel, card and chart code):
    title, new game, the shop (market and military), settings, achievements, how to play, code entry, pause,
    and the end-of-run report. */
@@ -82,23 +82,22 @@
     const k = U.easeOut(U.clamp(G.screenT * 2, 0, 1));
     const ly = Math.round(G.H * 0.10 - (1 - k) * 30);
     const sc = G.W >= 640 ? 4 : 3;
-    // A dedicated key art vignette: chunky, restrained pixels make the title
-    // feel like a place rather than another settings panel.
+    // key art: a living world fills the corner, lit from the upper left, with traffic on its orbit
     if (!compact) {
-      const px = Math.round(G.W * 0.73), py = Math.round(G.H * 0.42), r = Math.min(58, Math.round(G.H * 0.20));
-      for (let y = -r; y <= r; y += 2) for (let x = -r; x <= r; x += 2) {
-        const d = Math.hypot(x, y);
-        if (d > r) continue;
-        const light = (x / r + 1) * 0.5 - y / r * 0.12;
-        const col = d > r - 3 ? 24 : light > 0.75 ? 26 : light > 0.48 ? 25 : light > 0.25 ? 24 : 23;
-        D.rect(ctx, px + x, py + y, 2, 2, col);
-      }
-      D.rect(ctx, px - r - 12, py + r - 4, r * 2 + 24, 2, 13);
-      D.rect(ctx, px - r - 4, py + r - 1, r * 2 + 8, 1, 12);
-      // Three tiny outbound freighters make the local economy visible.
-      AS.Spr.drawFreighter(ctx, px - r - 30, py - r + 16, false, Math.floor(G.time * 2) % 2, 13, 2);
-      AS.Spr.drawFreighter(ctx, px + r - 6, py + 10, true, Math.floor(G.time * 2 + 1) % 2, 22, 3);
-      TS(ctx, 'THE FRONTIER IS WAITING', px, py + r + 12, 7, 'center');
+      const R = Math.round(Math.min(G.H * 0.52, G.W * 0.3)), px = Math.round(G.W * 0.80), py = Math.round(G.H * 0.70 + (1 - k) * 40);
+      const orbit = front => {   // a dotted orbit and its freighters, drawn behind and then in front of the globe
+        for (let i = 0; i < 260; i++) { const a = i / 260 * U.TAU, z = Math.sin(a); if ((z > 0) !== front || i % 3 === 2) continue; D.rect(ctx, Math.round(px + Math.cos(a) * R * 1.2), Math.round(py + z * R * 0.3 - Math.cos(a) * R * 0.22), 1, 1, front ? 5 : 3); }
+        for (let i = 0; i < 4; i++) {
+          const a = G.time * 0.09 + i * 1.57, z = Math.sin(a);
+          if ((z > 0) !== front) continue;
+          AS.Spr.drawFreighter(ctx, Math.round(px + Math.cos(a) * R * 1.2), Math.round(py + z * R * 0.3 - Math.cos(a) * R * 0.22), z > 0, Math.floor(G.time * 2 + i) % 2, [13, 22, 17, 26][i], 2 + i % 2);
+        }
+      };
+      orbit(false);
+      ctx.drawImage(AS.Spr.globe(R, G.time), px - R, py - R);
+      // thin air on the lit limb
+      for (let i = 0; i < 400; i++) { const a = Math.PI * (0.78 + i / 400 * 0.9), d = R + 1 + (i % 2); if (U.bayer(i, i >> 2) < 11) D.rect(ctx, Math.round(px + Math.cos(a) * d), Math.round(py + Math.sin(a) * d), 1, 1, i % 2 ? 24 : 25); }
+      orbit(true);
     }
     AS.Font.logo(ctx, 'ATLAS', cx, ly, sc);
     AS.Font.logo(ctx, 'SYNDICATE', cx, ly + 8 * sc + 4, Math.max(2, sc - 1), [7, 7, 6, 6, 5, 5, 4]);
@@ -188,7 +187,7 @@
   /* ---------- achievements ---------- */
   function drawAch(ctx) {
     const got = Act.achievements();
-    const p = panel(ctx, 440, 190, 'ACHIEVEMENTS', Object.keys(got).length + ' OF ' + AS.ACHIEVEMENTS.length + ' UNLOCKED');
+    const p = panel(ctx, 440, 232, 'ACHIEVEMENTS', Object.keys(got).length + ' OF ' + AS.ACHIEVEMENTS.length + ' UNLOCKED');
     const colW = Math.floor((p.w - 24) / 2);
     AS.ACHIEVEMENTS.forEach((a, i) => {
       const x = p.x + 10 + (i % 2) * (colW + 4), y = p.y + 30 + Math.floor(i / 2) * 20;
@@ -203,21 +202,22 @@
 
   /* ---------- how to play ---------- */
   function drawHelp(ctx) {
-    const p = panel(ctx, 500, 262, 'HOW TO PLAY');
+    const p = panel(ctx, 500, 276, 'HOW TO PLAY');
     const L = [
       ['GOAL', 'ELIMINATE EVERY RIVAL, OR HOLD THE MOST SYSTEMS AT 30:00. LOSE YOUR CAPITAL AND YOU LOSE.'],
       ['VIEWS', 'GALAXY > SYSTEM > PLANET. CLICK YOUR SYSTEM, THEN A PLANET. ESC OR RIGHT-CLICK GOES BACK.'],
-      ['BUILD', 'CLICK A + SLOT AND PICK FROM THE LIST (LEFT). DRAG DOWN FROM AN EXTRACTOR TO DRILL.'],
-      ['GOLD', 'GOLD MINE > GOLD > SELL IT FOR MONEY. TURN ON AUTO-SELL IN THE ECONOMY PANEL TO SKIP THE CLICKS.'],
+      ['BUILD', 'CLICK A + SLOT AND PICK FROM THE LIST. DRAG DOWN TO DRILL, OR PRESS "DRILL FOR ME".'],
+      ['GOLD', 'GOLD MINE > GOLD > MONEY. ITS PRICE NEVER FALLS. TURN ON AUTO-SELL TO SKIP THE CLICKS.'],
       ['FOOD', 'ICE DRILL > CONVEYOR > WATER PLANT = WATER. GREENHOUSE OR LIVESTOCK FARM: WATER > FOOD.'],
       ['CREWS', 'EVERY BUILDING BRINGS 2 WORKERS WHO EAT. HUNGER CUTS OUTPUT FIRST, THEN WORKERS LEAVE.'],
       ['FUEL', 'FUEL PUMP > CONVEYOR > REFINERY = FUEL. SHORT OF FUEL, YOUR MILITARY LOSES POWER.'],
       ['UPGRADE', 'CLICK A BUILDING TO UPGRADE IT TO LEVEL 2 OR 3: +50% EACH. MACHINES NEVER WEAR OUT.'],
-      ['MILITARY', 'SHOP: SPACE SHIP = 1 POWER, DESTROYER = 5, ORBITAL STRIKE CANNON = 10.'],
-      ['WAR', 'DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR. THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE.'],
-      ['SHIELDS', 'NO ATTACKS BEFORE 4:00. CAPITALS HAVE A ' + C.game.capitalShield + '-POWER SHIELD UNTIL 18:00, THEN IT FALLS.'],
+      ['UNITS', 'SHIPS ARE FAST (1 ATTACK, 1 DEFENCE). DESTROYERS HOLD (5, 8). CANNONS TAKE (12, 5) BUT ARE SLOW.'],
+      ['WAR', 'DRAG FROM YOUR SYSTEM ONTO A NEIGHBOUR. ATTACK BEATS DEFENCE IF BIGGER, AND KEEPS THE DIFFERENCE.'],
+      ['SHIELDS', 'NO ATTACKS BEFORE 4:00. CAPITAL SHIELDS START AT ' + C.game.capitalShield + ', GROW EVERY MINUTE, AND FALL AT 18:00.'],
+      ['ORDERS', 'DIRECTIVES AT 3:00, 9:00 AND 15:00: PICK ONE OF THREE. GOVERNORS BUILD UP SYSTEMS FOR YOU.'],
       ['LEADER', 'WHOEVER HOLDS 35% OF THE GALAXY FACES A COALITION OF EVERYONE ELSE.'],
-      ['KEYS', 'SPACE PAUSE  1 2 3 SPEED  ESC BACK  B SHOP  TAB PANEL  WASD PAN  Q/E ZOOM  T TIPS  M MUTE'],
+      ['KEYS', 'SPACE PAUSE  1 2 3 SPEED  ESC BACK  B SHOP  V DIRECTIVE  R RALLY  H HOME  TAB PANEL  WASD PAN  Q/E ZOOM'],
       ['TOUCH', 'TAP = CLICK. DRAG = PAN, DRILL OR CONNECT. PINCH = ZOOM.'],
     ];
     L.forEach(([h, t], i) => { const y = p.y + 25 + i * 15; if (h) T(ctx, h, p.x + 12, y, 12, { big: true }); TS(ctx, t, p.x + 70, y + 1, 7); });
@@ -254,39 +254,84 @@
     items.forEach(([l, fn, o], i) => G.button(ctx, p.x + 30, p.y + 30 + i * 18, p.w - 60, 14, l, () => { AS.Sfx.play('click'); fn(); }, o));
   }
 
+  /* ---------- directives: three cards, pick one; the game waits ---------- */
+  function drawDirective(ctx) {
+    const run = G.run, f = run && run.factions[0];
+    if (!f || !S.directivesDue(run, f)) { Sc.close(); return; }
+    const n = f.perks.length, offer = S.directiveOffer(run, f);
+    const p = panel(ctx, 470, 168, 'DIRECTIVE ' + (n + 1) + ' OF ' + C.directives.at.length, 'PICK ONE. IT LASTS FOR THE REST OF THE GAME. YOUR RIVALS ARE PICKING TOO.');
+    const cw = Math.floor((p.w - 24) / 3), h = p.h - 64;
+    offer.forEach((id, i) => {
+      const d = AS.DIRECTIVES[id], br = AS.BRANCHES[d.branch], x = p.x + 8 + i * (cw + 4), y = p.y + 32;
+      const hov = G.pointIn(G.mouse, x, y, cw, h), icon = AS.HUD.dirIcon(d);
+      D.frame(ctx, x, y + 1, cw, h, 0, 0);
+      D.frame(ctx, x, y, cw, h, hov ? 4 : 3, hov ? 13 : 0);
+      D.rect(ctx, x + 1, y + 1, cw - 2, 10, 2); D.rect(ctx, x + 1, y + 11, cw - 2, 1, br.col);
+      TS(ctx, br.name, x + 6, y + 3, br.col); TS(ctx, '[' + (i + 1) + ']', x + cw - 5, y + 3, 5, 'right');
+      D.frame(ctx, Math.round(x + cw / 2 - 11), y + 18, 22, 22, 1, br.col);
+      ctx.drawImage(icon, 0, 0, icon.width, icon.height, Math.round(x + cw / 2 - icon.width * 1.5), y + 22, icon.width * 3, icon.height * 3);
+      U.wrapText(d.name, Math.floor((cw - 8) / 6)).forEach((l, j) => T(ctx, l, x + cw / 2, y + 47 + j * 9, 31, { align: 'center', big: true }));
+      const desc = d.chest ? 'RECEIVE $' + S.chestValue(f) + ' RIGHT NOW.' : d.desc;
+      U.wrapText(desc, Math.floor((cw - 10) / 4)).forEach((l, j) => TS(ctx, l, x + cw / 2, y + 62 + j * 8, 7, 'center'));
+      G.btns.push({ x, y, w: cw, h, fn: () => Act.takeDirective(id), press: true, label: d.name });
+    });
+    if (f.perks.length) TS(ctx, 'YOU HOLD: ' + f.perks.map(k => AS.DIRECTIVES[k].name).join(', '), p.x + 10, p.y + p.h - 15, 12);
+    G.button(ctx, p.x + p.w - 88, p.y + p.h - 20, 80, 13, 'DECIDE LATER', () => { AS.Sfx.play('click'); Sc.close(); }, { big: false, tip: 'ESC. THE CHOICE WAITS FOR YOU, BUT EVERY MINUTE WITHOUT IT IS WASTED.' });
+  }
+
   /* ---------- the shop: market (left) and military (right) ---------- */
+  const TREND = m => (m > 1.12 ? ['SCARCE', 17] : m < 0.88 ? ['GLUT', 22] : ['STEADY', 5]);
+  const cash = v => '$' + (v >= 10 ? U.fmtNum(v) : String(Math.round(v * 100) / 100));
   function drawShop(ctx) {
     const run = G.run, f = run && run.factions[0];
     if (!f) { Sc.close(); return; }
     if (!(G.shopSys >= 0 && run.systems[G.shopSys] && run.systems[G.shopSys].owner === 0)) G.shopSys = f.capital;
-    const p = panel(ctx, Math.min(G.W - 8, 560), Math.min(G.H - 8, 262), 'SHOP', 'YOU HAVE $' + U.fmtInt(f.money) + '.  TIME KEEPS RUNNING.');
+    const p = panel(ctx, Math.min(G.W - 8, 560), Math.min(G.H - 8, 244), 'SHOP', 'YOU HAVE $' + U.fmtInt(f.money) + (G.paused ? '.  THE GAME IS PAUSED.' : '.  TIME KEEPS RUNNING.'));
     const fc = G.forecast || S.forecast(run, f);
     const colW = Math.floor((p.w - 24) / 2), lx = p.x + 8, rx = p.x + 16 + colW;
-    const big = colW >= 240;
+    const big = colW >= 240, tight = p.h < 240;
     // ---- market ----
-    let y = p.y + 30;
-    D.rect(ctx, lx, y, colW, 11, 3); T(ctx, 'MARKET', lx + 4, y + 2, 13, { big: true }); TS(ctx, 'FIXED PRICES, BUY OR SELL', lx + colW - 4, y + 3, 6, 'right');
+    let y = p.y + (tight ? 27 : 30);
+    D.rect(ctx, lx, y, colW, 11, 3); T(ctx, 'MARKET', lx + 4, y + 2, 13, { big: true }); TS(ctx, big ? 'PRICES MOVE WITH EVERY TRADE' : 'LIVE PRICES', lx + colW - 4, y + 3, 6, 'right');
+    G.tip(lx, y, colW, 11, 'ONE MARKET FOR THE WHOLE GALAXY. SELLING PUSHES A PRICE DOWN, BUYING PUSHES IT UP, FOR YOU AND YOUR RIVALS ALIKE; IT DRIFTS BACK OVER TIME. GOLD ALWAYS SELLS AT ITS FULL PRICE.');
     y += 14;
-    const rh = 40;
+    const rh = tight ? 37 : 42;
     for (const k of AS.MARKET_KEYS) {
-      const st = AS.STOCK[k], have = Math.floor(f[k]), price = S.price(run, k);
+      const st = AS.STOCK[k], have = Math.floor(f[k]), gold = k === 'gold';
       D.frame(ctx, lx, y, colW, rh - 3, 1, 3);
       ctx.drawImage(AS.Spr.goods[k], lx + 4, y + 4);
       T(ctx, st.name, lx + 12, y + 3, st.col, { big: true });
-      T(ctx, '$' + price + ' EACH', lx + colW - 4, y + 3, 31, { big: true, align: 'right' });
       const net = fc[k].net;
-      TS(ctx, 'YOU HAVE ' + have + '   ' + (net >= 0 ? '+' : '') + net + ' PER CYCLE', lx + 12, y + 13, 6);
-      G.tip(lx, y, colW, 20, st.name + ': ' + st.use);
-      const bw = Math.floor((colW - 14) / 4), by = y + 21;
-      const btn = (i, label, fn, o) => G.button(ctx, lx + 4 + i * (bw + 2), by, bw, 12, label, fn, Object.assign({ big: false }, o));
-      btn(0, 'SELL ALL', () => AS.Act.trade(k, -have), { disabled: have < 1, primary: k === 'gold' && have >= 1, tip: 'SELL ' + have + ' FOR $' + Math.round(have * price) + '.' });
-      btn(1, 'SELL 10', () => AS.Act.trade(k, -10), { disabled: have < 1, tip: 'SELL UP TO 10 FOR $' + Math.round(Math.min(10, have) * price) + '.' });
-      btn(2, 'BUY 10', () => AS.Act.trade(k, 10), { disabled: f.money < price * 10, tip: 'BUY 10 FOR $' + Math.ceil(price * 10) + '.' });
-      btn(3, 'BUY 50', () => AS.Act.trade(k, 50), { disabled: f.money < price * 50, tip: 'BUY 50 FOR $' + Math.ceil(price * 50) + '.' });
+      TS(ctx, 'YOU HAVE ' + have + '  ' + (net >= 0 ? '+' : '') + net + '/CYCLE', lx + 12, y + 13, 6);
+      if (gold) {
+        const sp = S.sellPrice(run, k, f);
+        T(ctx, 'SELLS $' + Math.round(sp * 100) / 100, lx + colW - 4, y + 3, sp > st.price ? 22 : 31, { big: true, align: 'right' });
+        TS(ctx, 'FIXED PRICE', lx + colW - 4, y + 13, 5, 'right');
+      } else {
+        const [tn, tc] = TREND(run.market[k]);
+        TS(ctx, 'BUY ' + cash(S.price(run, k)) + '  SELL ' + cash(S.sellPrice(run, k, f)), lx + colW - 4, y + 5, 31, 'right');
+        TS(ctx, tn, lx + colW - 4, y + 13, tc, 'right');
+        // where the price stands between its lowest and highest
+        const bx = lx + colW - 8 - D.tw('STEADY') - 30, pos = U.clamp(Math.log(run.market[k] / C.market.lo) / Math.log(C.market.hi / C.market.lo), 0, 1);
+        if (big) { D.rect(ctx, bx, y + 15, 28, 1, 4); D.rect(ctx, bx + 18, y + 14, 1, 3, 5); D.rect(ctx, bx + Math.round(pos * 26), y + 13, 2, 5, tc); }
+      }
+      G.tip(lx, y, colW, 19, st.name + ': ' + st.use);
+      const bw = Math.floor((colW - 14) / 4), by = y + rh - 19;
+      const btn = (i, n, label, fn, o) => G.button(ctx, lx + 4 + i * (bw + 2), by, n * bw + (n - 1) * 2, 12, label, fn, Object.assign({ big: false }, o));
+      const get = q => S.quote(run, f, k, -Math.min(q, have)), pay = q => S.quote(run, f, k, q);
+      if (gold) {
+        btn(0, 2, have ? 'SELL ALL  ' + cash(get(have)) : 'NO GOLD', () => Act.trade(k, -have), { disabled: have < 1, primary: have >= 1, tip: 'SELL ' + have + ' GOLD FOR ' + cash(get(have)) + '.' });
+        btn(2, 2, 'AUTO-SELL: ' + (G.settings.autoSell ? 'ON' : 'OFF'), () => Act.toggleAutoSell(), { active: G.settings.autoSell, tip: 'SELL ALL YOUR GOLD EVERY CYCLE.' });
+      } else {
+        btn(0, 1, 'SELL ALL', () => Act.trade(k, -have), { disabled: have < 1, tip: 'SELL ' + have + ' FOR ' + cash(get(have)) + '. SELLING A LOT AT ONCE DRIVES THE PRICE DOWN.' });
+        btn(1, 1, 'SELL 25', () => Act.trade(k, -25), { disabled: have < 1, tip: 'SELL UP TO 25 FOR ' + cash(get(25)) + '.' });
+        btn(2, 1, 'BUY 25', () => Act.trade(k, 25), { disabled: f.money < pay(25), tip: 'BUY 25 FOR ' + cash(pay(25)) + '.' });
+        btn(3, 1, 'BUY 100', () => Act.trade(k, 100), { disabled: f.money < pay(100), tip: 'BUY 100 FOR ' + cash(pay(100)) + '.' });
+      }
       y += rh;
     }
     // ---- military ----
-    y = p.y + 30;
+    y = p.y + (tight ? 27 : 30);
     const sys = run.systems[G.shopSys], own = run.systems.filter(s => s.owner === 0);
     D.rect(ctx, rx, y, colW, 11, 3); T(ctx, 'MILITARY', rx + 4, y + 2, 17, { big: true });
     const cyc = d => { const i = own.indexOf(sys); G.shopSys = own[(i + d + own.length) % own.length].id; AS.Sfx.play('click'); };
@@ -295,24 +340,30 @@
     TS(ctx, 'FOR ' + sys.name, rx + colW - 30, y + 3, 31, 'right');
     G.tip(rx, y, colW - 28, 11, 'UNITS YOU BUY APPEAR IN ' + sys.name + '. CHANGE IT WITH < >, OR OPEN THE SHOP FROM A SYSTEM.');
     y += 14;
-    const here = Math.round(S.sysPower(run, sys)), tot = Math.round(S.militaryPower(run, 0));
-    TS(ctx, 'POWER AT ' + sys.name + ': ' + here + '   TOTAL: ' + tot + (f.fuelEff < 0.999 ? '   FUEL ' + Math.round(f.fuelEff * 100) + '%!' : ''), rx, y, f.fuelEff < 0.999 ? 17 : 7);
+    TS(ctx, sys.name + ': ', rx, y, 6);
+    let hx = rx + D.tw(sys.name + ': ');
+    const put = (t, c) => { TS(ctx, t, hx, y, c); hx += D.tw(t) + 6; };
+    put('DEFENCE ' + Math.round(S.sysPower(run, sys)), 26); put('ATTACK ' + Math.round(S.garPower(run, sys)), 17);
+    if (f.fuelEff < 0.999) put('FUEL ' + Math.round(f.fuelEff * 100) + '%!', 17);
     y += 9;
-    const uh = 44;
+    const uh = tight ? 46 : 50;
     for (const k of AS.UNIT_KEYS) {
-      const U2 = AS.UNITS[k], cost = S.unitCost(run, k);
+      const un = AS.UNITS[k], cost = S.unitCost(run, k, f), max = Math.min(999, Math.floor(f.money / cost));
       D.frame(ctx, rx, y, colW, uh - 3, 1, 3);
-      ctx.drawImage(AS.Spr.icons[U2.icon], rx + 4, y + 4);
-      T(ctx, U2.name, rx + 12, y + 3, 31, { big: true });
-      T(ctx, '$' + cost, rx + colW - 4, y + 3, cost < U2.cost ? 22 : 13, { big: true, align: 'right' });
-      TS(ctx, 'POWER ' + U2.power + '   FUEL ' + U2.fuel + '/CYCLE   ' + (big ? '$' + Math.round(cost / U2.power * 10) / 10 + ' PER POWER' : ''), rx + 12, y + 13, 6);
-      TS(ctx, 'AT ' + sys.name + ': ' + sys.gar[k], rx + 12, y + 20, 5);
-      G.tip(rx, y, colW, 26, U2.name + ': ' + U2.desc + ' BURNS ' + U2.fuel + ' FUEL PER CYCLE; WITHOUT FUEL IT FIGHTS AT THE SHARE OF FUEL YOU HAVE.');
-      const bw = Math.floor((colW - 12) / 3), by = y + 27;
-      [[1, 'BUY 1'], [5, 'BUY 5'], [10, 'BUY 10']].forEach(([n, l], i) => G.button(ctx, rx + 4 + i * (bw + 2), by, bw, 12, l + ' $' + cost * n, () => AS.Act.buyUnits(sys.id, k, n), { big: false, disabled: f.money < cost * n, primary: i === 0 && AS.Tutorial && AS.Tutorial.want('units') && f.money >= cost, tip: '+' + n * U2.power + ' POWER AT ' + sys.name + '.' }));
+      ctx.drawImage(AS.Spr.icons[un.icon], rx + 4, y + 4);
+      T(ctx, big ? un.name : un.short.replace(/S$/, ''), rx + 12, y + 3, 31, { big: true });
+      T(ctx, '$' + cost, rx + colW - 4, y + 3, cost < un.cost ? 22 : 13, { big: true, align: 'right' });
+      // three little bars make the roles comparable at a glance: strength per $100, and speed
+      const stat = (i, label, val, frac, col) => { const w3 = Math.floor((colW - 16) / 3), x = rx + 12 + i * w3; TS(ctx, label + ' ' + val, x, y + 13, col); D.rect(ctx, x, y + 20, w3 - 8, 2, 3); D.rect(ctx, x, y + 20, Math.max(1, Math.round((w3 - 8) * U.clamp(frac, 0, 1))), 2, col); };
+      stat(0, big ? 'ATTACK' : 'ATK', un.att, un.att / cost * 10, 17); stat(1, big ? 'DEFENCE' : 'DEF', un.def, un.def / cost * 10, 26); stat(2, big ? 'SPEED' : 'SPD', un.role === 'FAST' ? 'FAST' : un.role === 'GUARD' ? 'MED' : 'SLOW', un.speed / 1.6, 13);
+      if (big) TS(ctx, sys.gar[k] + ' HERE', rx + 12, y + 25, 5);
+      TS(ctx, 'FUEL ' + Math.round(un.fuel * f.mods.fuel * 100) / 100 + '/CYCLE', rx + colW - 4, y + 25, 5, 'right');
+      G.tip(rx, y, colW, uh - 18, un.name + ': ' + un.desc + ' THE BARS SHOW HOW MUCH ATTACK AND DEFENCE A DOLLAR BUYS.');
+      const bw = Math.floor((colW - 14) / 4), by = y + uh - 17;
+      const buy = (i, n, l) => G.button(ctx, rx + 4 + i * (bw + 2), by, bw, 12, l, () => Act.buyUnits(sys.id, k, n), { big: false, disabled: n < 1 || f.money < cost * n, primary: i === 0 && AS.Tutorial && AS.Tutorial.want('units') && f.money >= cost, tip: n < 1 ? 'NOT ENOUGH MONEY.' : n + ' FOR ' + cash(cost * n) + ': +' + n * un.att + ' ATTACK, +' + n * un.def + ' DEFENCE AT ' + sys.name + '.' });
+      buy(0, 1, 'BUY 1'); buy(1, 5, 'BUY 5'); buy(2, 25, 'BUY 25'); buy(3, max, max > 0 ? 'MAX ' + max : 'MAX');
       y += uh;
     }
-    TS(ctx, 'IN A FIGHT THE BIGGER POWER WINS AND KEEPS THE DIFFERENCE.', rx, y + 1, 5);
     G.button(ctx, Math.round(G.W / 2 - 40), p.y + p.h - 16, 80, 13, 'CLOSE', () => { AS.Sfx.play('click'); Sc.close(); }, { tip: 'ESC OR B' });
   }
 
@@ -347,7 +398,7 @@
     let y = p.y + 30;
     T(ctx, 'RANK ' + ORD[place] + ' OF 6', lx, y, won ? 13 : 7, { big: true }); y += 12;
     const rows = [['SYSTEMS HELD (PEAK)', S.ownCount(run, 0) + ' (' + f.stats.peakSystems + ')'], ['CAPTURED / LOST', f.stats.captured + ' / ' + f.stats.systemsLost], ['BOUGHT', f.stats.bought], ['RIVALS ELIMINATED', f.stats.eliminated],
-      ['DEFENCES HELD', f.stats.defended], ['PEAK MILITARY POWER', f.stats.peakPower], ['POWER LOST / DESTROYED', U.fmtNum(f.stats.lost) + ' / ' + U.fmtNum(f.stats.killed)], ['WORKERS STARVED', f.stats.starved],
+      ['DEFENCES HELD', f.stats.defended], ['PEAK ATTACK POWER', f.stats.peakPower], ['POWER LOST / DESTROYED', U.fmtNum(f.stats.lost) + ' / ' + U.fmtNum(f.stats.killed)], ['DIRECTIVES', f.perks.length ? f.perks.map(k => AS.DIRECTIVES[k].name.split(' ').pop()).join(', ') : 'NONE'],
       ['MARKET SALES', '$' + U.fmtNum(f.stats.sold)], ['SPENT ON MILITARY', '$' + U.fmtNum(f.stats.military)],
       ['GOLD/FOOD/FUEL MADE', U.fmtNum(f.stats.goldMade) + ' / ' + U.fmtNum(f.stats.foodMade) + ' / ' + U.fmtNum(f.stats.fuelMade)], ['DIFFICULTY', AS.DIFFICULTY[run.diff].name]];
     for (const [l, v] of rows) { TS(ctx, l, lx, y, 6); TS(ctx, v, lx + 160, y, 7, 'right'); y += 8; }
@@ -381,7 +432,7 @@
     G.button(ctx, p.x + p.w - 100, by, 90, 14, 'MAIN MENU', () => { AS.Sfx.play('click'); AS.Main.toMenu(false); });
   }
 
-  const DRAW = { title: drawTitle, newgame: drawNewGame, shop: drawShop, settings: drawSettings, ach: drawAch, help: drawHelp, code: drawCode, pause: drawPause, report: drawReport };
+  const DRAW = { title: drawTitle, newgame: drawNewGame, shop: drawShop, directive: drawDirective, settings: drawSettings, ach: drawAch, help: drawHelp, code: drawCode, pause: drawPause, report: drawReport };
   Sc.draw = function (ctx, dt) {
     if (!G.screen) return;
     G.screenT += dt;
@@ -398,6 +449,7 @@
     }
     const n = parseInt(k, 10);
     if (scr === 'shop' && (k === 'u' || k === 'U' || k === 'b' || k === 'B')) { Sc.close(); return true; }
+    if (scr === 'directive' && n >= 1 && n <= 3) { const o = S.directiveOffer(G.run, G.run.factions[0]); if (o[n - 1]) Act.takeDirective(o[n - 1]); return true; }
     if (scr === 'newgame' && n >= 1 && n <= 3) { AS.Main.newRun(G.screenData.seed, AS.DIFF_KEYS[n - 1]); return true; }
     if (scr === 'title' && (k === 'Enter' || k === ' ')) { if (G.saveInfo) AS.Main.resume(G.saveInfo); else Sc.open('newgame', { seed: U.randomSeed() }); return true; }
     return false;

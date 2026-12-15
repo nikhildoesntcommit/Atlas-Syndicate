@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — ui/actions.js
+/* ATLAS SYNDICATE v8 — ui/actions.js
    What happens when the player does something: the sim action (through S.act, like every rival) plus
    feedback. Navigation between the three views, settings, achievements and autosave. */
 (function (AS) {
@@ -8,7 +8,7 @@
   const Act = AS.Act = {};
 
   /* ---------- settings ---------- */
-  const DEFAULTS = { uiScale: 0, shake: true, tips: true, music: 0.6, sfx: 0.8, mute: false, tipsSet: false, panelOpen: true, autoSell: false };
+  const DEFAULTS = { uiScale: 0, shake: true, tips: true, music: 0.6, sfx: 0.8, mute: false, tipsSet: false, panelOpen: true, autoSell: false, autoSupply: false };
   Act.loadSettings = function () {
     const s = Object.assign({}, DEFAULTS, Store.get('settings', {}) || {});
     if (!s.uiScale) s.uiScale = G.defaultUiScale();
@@ -28,6 +28,7 @@
     notadjacent: 'MUST BE NEXT TO ONE OF YOUR SYSTEMS', protected: 'ATTACKS OPEN AT 4:00',
     nopath: 'NO LANE ROUTE THROUGH YOUR SYSTEMS', empty: 'NO UNITS THERE: BUY SOME IN THE SHOP', same: 'PICK ANOTHER SYSTEM',
     truce: 'COALITION TRUCE: ONLY THE LEADER MAY BE ATTACKED', sanction: 'THE COALITION BLOCKS YOUR PURCHASES', inactive: '',
+    goldbuy: 'GOLD CAN ONLY BE SOLD', nodirective: 'NO DIRECTIVE TO PICK YET', norally: 'NO FLEETS TO RALLY: ONLY SYSTEMS AWAY FROM THE BORDER SEND THEIRS',
   };
   Act.fail = function (res) {
     const t = res.reason === 'cost' && res.cost !== undefined ? 'NEED $' + Math.ceil(res.cost) + ' (YOU HAVE $' + Math.floor(G.run ? G.run.factions[0].money : 0) + '). SELL GOLD FOR MORE' : (REASONS[res.reason] !== undefined ? REASONS[res.reason] : 'CANNOT DO THAT');
@@ -92,6 +93,20 @@
     if (r.ok) G.showToast('PATHWAY OPEN: BOTH PLANETS NOW HAVE A PORT', 13);
     return r;
   };
+  /** One-click versions of the two drags: the cheapest good shaft, and the obvious conveyor. */
+  Act.autoDrill = function (sys, pi, id) {
+    const run = G.run, p = run.systems[sys].planets[pi], d = S.autoDrill(run, run.factions[0], p, S.bldById(p, id));
+    if (!d) return Act.fail({ reason: 'nodeposit' });
+    return Act.drill(sys, pi, id, d.path);
+  };
+  Act.autoConnect = function (sys, pi, id) {
+    const run = G.run, s = run.systems[sys], b = S.bldById(s.planets[pi], id), c = b && S.autoConnect(run, run.factions[0], s, pi, b);
+    if (!c) return Act.fail({ reason: 'toproc' });
+    if (!S.canPay(run.factions[0], c.cost)) return Act.fail({ reason: 'cost', cost: c.cost });
+    let to = c.to;
+    if (c.build) { const r = Act.doIt('build', { sys, planet: pi, slot: c.slot, kind: c.build }); if (!r.ok) return r; to = { b: r.bld.id }; }
+    return Act.connect(sys, pi, { b: id }, to);
+  };
   Act.upgradeBld = function (sys, pi, id) { return Act.doIt('upgrade', { sys, planet: pi, bld: id }); };
 
   /* ---------- the shop: market and military ---------- */
@@ -123,15 +138,51 @@
     G.showToast(G.settings.autoSell ? 'AUTO-SELL ON: GOLD IS SOLD EVERY CYCLE' : 'AUTO-SELL OFF: GOLD STAYS IN YOUR STOCK', 13);
     if (G.settings.autoSell && G.run) Act.autoSell(G.run);
   };
+  Act.toggleAutoSupply = function () {
+    G.settings.autoSupply = !G.settings.autoSupply; Act.saveSettings(); AS.Sfx.play('click');
+    G.showToast(G.settings.autoSupply ? 'AUTO-SUPPLY ON: FOOD, WATER AND FUEL ARE BOUGHT BEFORE THEY RUN OUT' : 'AUTO-SUPPLY OFF: WATCH YOUR STOCKS', 13);
+    if (G.settings.autoSupply && G.run) Act.autoSupply(G.run);
+  };
+  /** Tops food, water and fuel up just before they run dry, and says what it spent. */
+  Act.autoSupply = function (run) {
+    const f = run.factions[0];
+    if (!f.alive || run.over) return;
+    const before = f.money, got = S.autoSupply(run, f, S.forecast(run, f), 20);
+    if (Object.keys(got).length) { run.fx = run.fx.filter(e => e.type !== 'trade'); AS.FX.float('screen', 44, 30, '-$' + Math.round(before - f.money) + ' SUPPLIES', 18, 1.6); }
+  };
   Act.sellAllGold = function () { const g = Math.floor(G.run.factions[0].gold); if (g >= 1) Act.trade('gold', -g); else Act.fail({ reason: 'nothing' }); };
   Act.buyUnits = function (sysId, kind, n) {
     const r = Act.doIt('units', { sys: sysId, kind, n });
-    if (r.ok) G.showToast(n + ' ' + (n === 1 ? AS.UNITS[kind].name : AS.UNITS[kind].short) + ' AT ' + G.run.systems[sysId].name + ': +' + n * AS.UNITS[kind].power + ' POWER', 22);
+    if (r.ok) G.showToast(n + ' ' + (n === 1 ? AS.UNITS[kind].name : AS.UNITS[kind].short) + ' AT ' + G.run.systems[sysId].name + ': +' + n * AS.UNITS[kind].att + ' ATTACK, +' + n * AS.UNITS[kind].def + ' DEFENCE', 22);
     return r;
   };
   Act.togglePanel = function () { G.panelOpen = !G.panelOpen; G.panelScroll = 0; AS.Sfx.play('click'); if (G.settings) { G.settings.panelOpen = G.panelOpen; Act.saveSettings(); } };
 
+  /* ---------- directives and governors ---------- */
+  Act.openDirectives = function () {
+    if (!Act.can() || !S.directivesDue(G.run, G.run.factions[0])) return;
+    G.drag = null; G.order = null;
+    AS.Screens.open('directive'); AS.Sfx.play('discover');
+  };
+  Act.takeDirective = function (id) {
+    const r = Act.doIt('directive', { id });
+    if (!r.ok) return;
+    AS.Screens.close(); AS.Sfx.play('megaStage');
+    G.showToast('DIRECTIVE ADOPTED: ' + AS.DIRECTIVES[id].name, 13);
+    G.fcT = 0; Act.autosave();
+  };
+  Act.govern = function (sys, on) {
+    const r = Act.doIt('govern', { sys, on });
+    if (!r.ok) return;
+    AS.Sfx.play(on ? 'good' : 'click');
+    G.showToast(sys < 0 ? (on ? 'GOVERNORS RUN ALL YOUR SYSTEMS, AND EVERY ONE YOU TAKE' : 'ALL GOVERNORS DISMISSED') : on ? 'GOVERNOR APPOINTED: IT BUILDS EVERY CYCLE WITH A THIRD OF YOUR MONEY' : 'GOVERNOR DISMISSED', 13);
+  };
+
   /* ---------- military ---------- */
+  Act.rally = function (to) {
+    const r = Act.doIt('rally', { to });
+    if (r.ok) G.showToast(r.n + (r.n === 1 ? ' FLEET' : ' FLEETS') + ' RALLYING TO ' + G.run.systems[to].name + ': ' + Math.round(r.power) + ' ATTACK POWER', 13);
+  };
   Act.buy = function (sysId) { const r = Act.doIt('buy', { sys: sysId }, 'claim'); if (r.ok) { G.showToast('SYSTEM BOUGHT - $' + r.cost, 13); G.sel = { sys: sysId }; } };
   Act.prepareOrder = function (from, to) {
     const run = G.run, a = run.systems[from], b = run.systems[to];
@@ -174,7 +225,7 @@
   };
   Act.savedRun = function () {
     const s = Store.get('save', null);
-    if (!s || s.v !== AS.SAVE_VERSION || !s.data) return null;
+    if (!s || !(s.v === 7 || s.v === AS.SAVE_VERSION) || !s.data) return null;
     try { const run = S.deserialize(s.data); return run.over ? null : { run, at: s.at }; } catch (e) { return null; }
   };
   /** Saves from older versions cannot be loaded: remove them and say so once. */
@@ -228,8 +279,11 @@
     if (st.coalitions > 0) unlock('coalition');
     if (own.length >= 8) unlock('eight');
     if (S.militaryPower(run, 0) >= 200) unlock('power200');
+    if (f.perks.length >= 3) unlock('directive');
+    if (own.filter(s => s.gov).length >= 3) unlock('governor');
     if (final && run.winner === 0) {
       unlock('win');
+      if (st.systemsLost >= 3) unlock('comeback');
       if (run.diff === 'hard') unlock('winhard');
       if (run.factions.filter(x => x.alive).length === 1) unlock('sweep');
     }

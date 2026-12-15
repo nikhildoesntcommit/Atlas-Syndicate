@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/galaxy.js
+/* ATLAS SYNDICATE v8 — render/galaxy.js
    The galaxy view (Risk): a dithered spiral backdrop, hyperlanes, star systems with owner colour,
    military power as a number, status icons, armies flowing along lanes as pixel streams, battle flashes,
    and the particles shared with the system view. Fog: exact numbers only where the player can see. */
@@ -78,6 +78,42 @@
     Gal.bg = c; Gal.bgSeed = run.seed;
   }
 
+  /* ---------- territory: every system's patch of space, tinted by its owner; re-baked when a border moves ---------- */
+  const REACH = 30;
+  let near = null, nearSeed = -1, terrKey = '', terr = null;
+  function bakeTerritory(run) {
+    const w = BX * 2, h = BY * 2, n = w * h;
+    if (nearSeed !== run.seed || !near) {   // which system each pixel belongs to (none in deep space): once per galaxy
+      near = new Int8Array(n).fill(-1);
+      for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+        const wob = U.hash2(px >> 3, py >> 3, run.seed + 9) * 5;
+        let best = -1, bd = REACH - wob;
+        for (const s of run.systems) { const d = Math.hypot(px - BX - s.x, (py - BY - s.y) * 1.25); if (d < bd) { bd = d; best = s.id; } }
+        near[py * w + px] = best;
+      }
+      nearSeed = run.seed; terrKey = '';
+    }
+    const key = run.systems.map(s => s.owner).join();
+    if (key === terrKey) return;
+    terrKey = key;
+    if (!terr) terr = AS.Spr.mkCanvas(w, h);
+    const x = terr.getContext('2d'), img = x.createImageData(w, h), d = img.data;
+    const own = i => (near[i] >= 0 ? run.systems[near[i]].owner : -1);
+    for (let py = 1; py < h - 1; py++) for (let px = 1; px < w - 1; px++) {
+      const i = py * w + px, o = own(i);
+      if (o < 0) continue;
+      const edge = own(i - 1) !== o || own(i + 1) !== o || own(i - w) !== o || own(i + w) !== o;
+      let col = -1;
+      if (edge) col = (px + py) % 2 ? Gal.fcol(run, o) : Gal.fdark(run, o);
+      else if (U.bayer(px, py) < 4) col = Gal.fdark(run, o);
+      else if (U.bayer(px, py) < 9) col = Gal.fdeep(run, o);
+      if (col < 0) continue;
+      const rgb = AS.PAL_RGB[col], p = i * 4;
+      d[p] = rgb[0]; d[p + 1] = rgb[1]; d[p + 2] = rgb[2]; d[p + 3] = edge ? 190 : 120;
+    }
+    x.putImageData(img, 0, 0);
+  }
+
   /* ---------- particles (used by both views; coordinates are in the view's own space) ---------- */
   Gal.spark = function (view, x, y, n) { for (let i = 0; i < n; i++) G.parts.push({ view, x, y, vx: (Math.random() - 0.5) * 40, vy: -Math.random() * 40, g: 90, life: 0.3 + Math.random() * 0.4, max: 0.7, cols: [14, 13, 12] }); };
   Gal.burst = function (view, x, y, n, cols, spread, up, life) {
@@ -144,6 +180,7 @@
   Gal.drawWorld = function (ctx, run, time) {
     if (Gal.bgSeed !== run.seed || !Gal.bg) bakeBackdrop(run);
     ctx.drawImage(Gal.bg, -BX, -BY);
+    if (G.screen !== 'title') { bakeTerritory(run); ctx.drawImage(terr, -BX, -BY); }
     const me = Gal.viewer(), vis = S.visibility(run, me);
     // lanes
     for (const l of run.lanes) {
@@ -205,6 +242,18 @@
     const homePick = run.phase === 'home';
     const cands = homePick ? S.homeCandidates(run) : null;
     const top = G.HUD_H, bottom = G.mapBottom();
+    // army tags (attack power) go under the plates; friendly transfers are only labelled up close
+    for (const a of run.armies) {
+      if (!S.armyVisible(run, me, a)) continue;
+      const hostile = run.systems[a.dest].owner !== a.owner;
+      if (!hostile && G.cam.zr < 2) continue;
+      const p = Gal.armyPos(run, a), sp = G.toScreen(p.x, p.y);
+      const v = Math.round(S.armyPower(run, a)), w = D.tw(String(v)) + 3;
+      const tx = Math.round(sp.x) - 1, ty = Math.round(sp.y) - 9;
+      D.rect(ctx, tx, ty, w, 7, 0);
+      if (hostile) D.rect(ctx, tx, ty + 7, w, 1, Gal.fcol(run, a.owner));
+      TS(ctx, v, tx + 1, ty + 1, Gal.fcol(run, a.owner));
+    }
     for (const s of run.systems) {
       const p = G.toScreen(s.x, s.y);
       const x = Math.round(p.x), y = Math.round(p.y);
@@ -245,24 +294,14 @@
       }
       if (interactive) G.tip(px - 2, py - 2, w + 4, 20, Gal.tipFor(run, s));
     }
-    // army tags (power) on visible armies
-    for (const a of run.armies) {
-      if (!S.armyVisible(run, me, a)) continue;
-      const p = Gal.armyPos(run, a), sp = G.toScreen(p.x, p.y);
-      const v = Math.round(S.armyPower(run, a));
-      const col = Gal.fcol(run, a.owner);
-      const w = D.tw(String(v)) + 3;
-      D.rect(ctx, Math.round(sp.x) - 1, Math.round(sp.y) - 9, w, 7, 0);
-      TS(ctx, v, Math.round(sp.x), Math.round(sp.y) - 8, col);
-    }
   };
 
   Gal.tipFor = function (run, s) {
     const k = Gal.known(run, s);
     const o = s.owner >= 0 ? run.factions[s.owner] : null;
     let t = s.name + ': ' + (o ? o.name + (o.id === 0 ? '' : ' (' + AS.PERS_NAMES[o.pers] + ')') : 'INDEPENDENT') + '. ';
-    t += k.exact ? 'POWER ' + k.v + ' (' + AS.HUD.unitsText(s.gar) + '). ' : 'SIZE BAND ' + k.text + ' (S UNDER 15, M UNDER 40, L 40+): TOO FAR TO SEE EXACT NUMBERS. ';
-    if (s.capital >= 0 && s.capital === s.owner) t += 'CAPITAL: TAKE IT TO ELIMINATE THEM. ' + (S.shield(run, s) ? 'ITS SHIELD ADDS ' + S.shield(run, s) + ' DEFENCE UNTIL 18:00. ' : '');
+    t += k.exact ? 'DEFENCE ' + k.v + ' (' + AS.HUD.unitsText(s.gar) + '). ' : 'SIZE BAND ' + k.text + ' (S UNDER 20, M UNDER 80, L UNDER 250, XL MORE): TOO FAR TO SEE EXACT NUMBERS. ';
+    if (s.capital >= 0 && s.capital === s.owner) t += 'CAPITAL: TAKE IT TO ELIMINATE THEM. ' + (S.shield(run, s) ? 'ITS SHIELD ADDS ' + S.shield(run, s) + ' DEFENCE. ' : '');
     if (run.coalition && s.owner === run.coalition.target) t += 'COALITION TARGET. ';
     if (s.owner === 0) t += 'CLICK TO OPEN. DRAG TO A NEIGHBOUR TO MOVE OR ATTACK.';
     else t += 'CLICK FOR DETAILS.';
