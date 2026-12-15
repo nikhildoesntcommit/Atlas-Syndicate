@@ -4,7 +4,7 @@
 (function (AS) {
   'use strict';
 
-  AS.VERSION = '8.0.0';
+  AS.VERSION = '8.0.1';
   AS.SAVE_VERSION = 8;   // v7 saves are upgraded on load (sim/sim.js)
 
   AS.CONFIG = {
@@ -196,14 +196,14 @@
   };
   AS.EVENT_KEYS = Object.keys(AS.EVENTS);
 
-  /* ---------- difficulty: full, fair economies everywhere; Easy rivals play worse, Hard rivals play faster ---------- */
+  /* ---------- difficulty: Easy rivals play worse and dig 10% less; Hard rivals play faster and better, with no bonuses ---------- */
   AS.DIFFICULTY = {
-    easy:   { name: 'EASY',   think: 15.0, margin: 0.6,  sources: 1, pick: 0.9,  focus: 0.45, react: 0.5, income: 1.0, acts: 1, aggr: 0.45,
-      desc: 'RIVALS THINK SLOWLY, PICK WORSE TARGETS AND ONLY ATTACK WITH A BIG EDGE.' },
+    easy:   { name: 'EASY',   think: 15.0, margin: 0.6,  sources: 1, pick: 0.9,  focus: 0.45, react: 0.5, income: 0.9, acts: 1, aggr: 0.45,
+      desc: 'RIVALS THINK SLOWLY, PICK WORSE TARGETS, DIG 10% LESS AND ONLY ATTACK WITH A BIG EDGE.' },
     normal: { name: 'NORMAL', think: 6.0,  margin: 0.25, sources: 2, pick: 0.35, focus: 0.85, react: 0.85, income: 1.0, acts: 2, aggr: 0.75,
       desc: 'RIVALS PLAY THE SAME RULES AS YOU, AT A FAIR PACE.' },
-    hard:   { name: 'HARD',   think: 2.5,  margin: 0.1,  sources: 3, pick: 0.0,  focus: 1.15, react: 1.3, income: 1.15, acts: 3, aggr: 1.0,
-      desc: 'FAST, COORDINATED RIVALS. THEIR EXTRACTORS DIG 15% MORE (STATED BONUS).' },
+    hard:   { name: 'HARD',   think: 2.5,  margin: 0.1,  sources: 3, pick: 0.0,  focus: 1.15, react: 1.3, income: 1.0, acts: 3, aggr: 1.0,
+      desc: 'FAST, COORDINATED RIVALS THAT MISS VERY LITTLE. SAME RULES AS YOU, NO BONUSES.' },
   };
   AS.DIFF_KEYS = ['easy', 'normal', 'hard'];
 
