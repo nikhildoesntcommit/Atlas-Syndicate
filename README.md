@@ -123,7 +123,7 @@ Once you hold several systems, appoint a **governor** to any of them, or to all 
 | **Jackal** (Opportunist) | Strikes whoever just lost a battle or left a system thin. |
 | **Cinder** (Raider) | Fast strikes on border systems. |
 
-Rivals follow exactly the same rules and prices you do, and they can only see what's near their own systems.
+Rivals follow the same rules and prices you do, with no hidden bonuses, and they can only see what's near their own systems.
 
 ---
 
@@ -131,9 +131,9 @@ Rivals follow exactly the same rules and prices you do, and they can only see wh
 
 | | |
 |---|---|
-| **Easy** | Rivals think slowly, pick worse targets and only attack with a big advantage. Good for learning. |
+| **Easy** | Rivals think slowly, pick worse targets, dig 10% less and only attack with a big advantage. Good for learning. |
 | **Normal** | Rivals play at a fair pace. A real fight. |
-| **Hard** | Fast, coordinated rivals whose mines dig 15% more. |
+| **Hard** | Fast, coordinated rivals that miss very little. They get no bonuses: they just play better. |
 
 ---
 
