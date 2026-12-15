@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/events.js
+/* ATLAS SYNDICATE v8 — sim/events.js
    Galaxy events, about every 4 minutes, each announced 60 seconds before it happens so everyone can
    prepare: solar storm, gold rush, arms surplus, lane collapse, pirate surge. */
 (function (AS) {
@@ -51,7 +51,7 @@
     const def = AS.EVENTS[e.type];
     const act = Object.assign({}, e, { until: run.t + def.dur, start: run.t });
     if (e.type === 'lane') run.lanes[e.lane].closedUntil = run.t + def.dur;
-    if (e.type === 'pirate') for (const s of run.systems) if (s.owner === -1) S.setGarPower(s.gar, S.rawPower(s.gar) * def.mult + def.add);
+    if (e.type === 'pirate') for (const s of run.systems) if (s.owner === -1) S.setGarPower(s.gar, S.rawDef(s.gar) * def.mult + def.add);
     if (def.dur > 0) ev.active.push(act);
     ev.history.push({ type: e.type, t: Math.round(run.t) });
     run.fx.push({ type: 'event', ev: e.type });

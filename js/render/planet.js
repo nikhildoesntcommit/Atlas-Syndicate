@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — render/planet.js
+/* ATLAS SYNDICATE v8 — render/planet.js
    The planet view: a side-on cross-section. The ground fills the bottom of the screen from edge to edge:
    layered rock with hard layers, barriers and visible deposits showing what is left in them. Buildings
    stand on the surface strip above it. Ports (one per pathway, the connectors to the other planets) sit
@@ -86,6 +86,70 @@
     return c;
   }
 
+  /* ---------- the sky: a dithered gradient, the local sun, a sister world and two ranges of hills, per world type ---------- */
+  const SKY = {   // zenith to horizon, far hills, near hills, what drifts in the air [colour, sideways, down]
+    terran: { g: [0, 1, 1, 23, 24], far: 23, near: 19, air: null },
+    rust:   { g: [0, 1, 8, 8, 9], far: 8, near: 1, air: [11, 14, 2] },
+    cinder: { g: [0, 0, 1, 15, 15], far: 1, near: 0, air: [18, 3, -9] },
+    ice:    { g: [0, 1, 23, 23, 24], far: 24, near: 23, air: [26, 4, 8] },
+    ice2:   { g: [0, 1, 1, 19, 20], far: 19, near: 23, air: [26, 5, 6] },
+    gas:    { g: [0, 1, 8, 27, 28], far: 27, near: 8, air: [29, 22, 0] },
+    dwarf:  { g: [0, 0, 0, 1, 1], far: 2, near: 1, air: null },
+    belt:   { g: [0, 0, 0, 0, 1], far: 2, near: 1, air: null },
+  };
+  const skyCache = new Map();
+  function sky(L) {
+    const p = L.p, h = L.gy - L.top, w = L.areaW, key = p.rock + ':' + w + ':' + h;
+    if (skyCache.has(key)) return skyCache.get(key);
+    const c = AS.Spr.mkCanvas(w, h), x = c.getContext('2d'), K = SKY[p.kind] || SKY.dwarf, r = U.rng((p.rock * 31 + 7) | 0);
+    const dot = (X, Y, col) => { x.fillStyle = PAL[col]; x.fillRect(X, Y, 1, 1); };
+    const sunX = Math.round(w * (0.55 + r() * 0.35)), sunY = Math.round(h * 0.3), sunR = 7;
+    for (let Y = 0; Y < h; Y++) for (let X = 0; X < w; X++) {
+      const v = Math.pow(Y / h, 1.5) * (K.g.length - 1) + Math.max(0, 0.9 - Math.hypot(X - sunX, Y - sunY) / 34);
+      dot(X, Y, K.g[U.clamp(Math.floor(v + U.bayer(X, Y) / 16), 0, K.g.length - 1)]);
+    }
+    for (let i = 0; i < w / 7; i++) { const Y = Math.floor(Math.pow(r(), 1.6) * h * 0.75); dot(Math.floor(r() * w), Y, [3, 4, 5, 6][Math.floor(r() * 4)]); }
+    // the sun, and a sister world lit from its side
+    for (let Y = -sunR; Y <= sunR; Y++) for (let X = -sunR; X <= sunR; X++) { const d = Math.hypot(X, Y); if (d <= sunR) dot(sunX + X, sunY + Y, d < sunR * 0.55 ? 31 : d < sunR * 0.85 ? 14 : 13); }
+    const mr = 5 + Math.floor(r() * 9), mx = Math.round(w * (0.12 + r() * 0.3)), my = Math.round(h * (0.2 + r() * 0.2));
+    for (let Y = -mr; Y <= mr; Y++) for (let X = -mr; X <= mr; X++) { if (Math.hypot(X, Y) > mr) continue; const lit = X / mr - Y / mr * 0.4 + (U.bayer(X + 40, Y + 40) / 16 - 0.5) * 0.4; dot(mx + X, my + Y, lit > 0.45 ? 5 : lit > 0 ? 4 : lit > -0.5 ? 3 : 2); }
+    // hills: sums of sines with a little grit, so they tile with nothing and repeat nowhere
+    for (const [col, base, amp, seed] of [[K.far, 26, 13, 1], [K.near, 13, 8, 2]]) {
+      const a = r() * 9, b = r() * 9;
+      for (let X = 0; X < w; X++) {
+        const t = base + Math.round((Math.sin(X * 0.021 * seed + a) * 0.5 + Math.sin(X * 0.057 + b) * 0.3 + (p.kind === 'ice' || p.kind === 'cinder' ? Math.abs(((X * 0.07 + a) % 2) - 1) * 0.6 : 0)) * amp + U.hash2(X >> 1, seed, p.rock) * 2);
+        x.fillStyle = PAL[col]; x.fillRect(X, h - t, 1, t);
+        if (seed === 1 && p.kind.startsWith('ice')) dot(X, h - t, 25);
+      }
+    }
+    if (skyCache.size > 24) skyCache.clear();
+    skyCache.set(key, c);
+    return c;
+  }
+  function air(ctx, L, time) {
+    const K = SKY[L.p.kind];
+    if (!K || !K.air) return;
+    const h = L.gy - L.top;
+    ctx.fillStyle = PAL[K.air[0]];
+    for (let i = 0; i < 22; i++) {
+      const sp = 0.6 + U.hash2(i, 1, 5), x = (U.hash2(i, 2, 5) * L.areaW + time * K.air[1] * sp) % L.areaW;
+      let y = (U.hash2(i, 3, 5) * h + time * K.air[2] * sp + Math.sin(time + i) * 2) % h; if (y < 0) y += h;
+      ctx.fillRect(Math.round(L.areaL + x), Math.round(L.top + y), 1, 1);
+    }
+  }
+  /** Signs of life on a working building: smoke from stacks, sparks at drills, lamps in farms. */
+  function life(ctx, b, x, y, w, time, rate) {
+    const role = AS.BLD[b.kind].role, k = b.id * 1.7;
+    if (role === 'proc') for (let i = 0; i < 4; i++) {
+      const t = (time * 0.5 + i / 4 + k) % 1;
+      D.rect(ctx, Math.round(x + w * 0.3 + t * 7 + Math.sin(time + i + k)), Math.round(y - t * 13), t > 0.5 ? 3 : 2, t > 0.5 ? 3 : 2, t < 0.3 ? 5 : t < 0.7 ? 4 : 3);
+    } else if (role === 'ext') for (let i = 0; i < 3; i++) {
+      const t = (time * 1.4 + i / 3 + k) % 1;
+      D.rect(ctx, Math.round(x + w / 2 + (i - 1) * t * 8), Math.round(y + w - 3 - Math.sin(t * Math.PI) * 7), 1, 1, AS.RES[AS.BLD[b.kind].res].mark);
+    } else if (Math.sin(time * 2 + k) > 0.2) D.rect(ctx, x + Math.round(w * 0.5), y + Math.round(w * 0.6), 2, 1, 14);
+    void rate;
+  }
+
   /* ---------- small building art for narrow slots (half-size, baked once) ---------- */
   const half = {};
   function art(kind, full) {
@@ -141,13 +205,12 @@
     const fl = S.sysFlow(run, s);
     const sel = G.sel || {};
     // sky, then the ground from edge to edge
-    D.rect(ctx, L.areaL, L.top, L.areaW, L.gy - L.top, 1);
-    for (let i = 0; i < 50; i++) D.rect(ctx, L.areaL + Math.floor(U.hash2(i, 3, s.id) * L.areaW), L.top + Math.floor(U.hash2(i, 4, s.id) * (L.gy - L.top - 40)), 1, 1, [3, 4, 5][i % 3]);
+    if (L.gy - L.top > 8) { ctx.drawImage(sky(L), L.areaL, L.top); air(ctx, L, time); }
     ctx.drawImage(bake(L), L.areaL, L.gy);
     D.rect(ctx, L.areaL, L.gy - 2, L.areaW, 2, 28);
     D.rect(ctx, L.areaL, L.gy - 2, L.areaW, 1, 29);
-    // deposit amounts
-    for (const d of p.deposits) {
+    // deposit amounts (drawn after the shafts, so a pipe never crosses a number)
+    const labels = () => { for (const d of p.deposits) {
       let sx = 0, sy = 0;
       for (const c of d.cells) { const [mx, my] = PV.cellMid(L, c); sx += mx; sy += my; }
       sx /= d.cells.length; sy /= d.cells.length;
@@ -156,7 +219,7 @@
       D.rect(ctx, Math.round(sx - tw / 2) - 2, Math.round(sy - 4), tw + 4, 8, 0);
       TS(ctx, txt, Math.round(sx), Math.round(sy - 2), d.amount <= 0 ? 5 : AS.RES[d.res].mark, 'center');
       if (interactive) G.tip(sx - tw / 2 - 2, sy - 6, tw + 4, 12, AS.RES[d.res].name + ' DEPOSIT: ' + Math.round(d.amount) + ' LEFT OF ' + d.max + ', ' + Math.round(d.depth) + ' ROWS DOWN. DEEPER DEPOSITS ARE RICHER AND FASTER TO WORK, BUT COST MORE TO REACH. ' + AS.RES[d.res].use);
-    }
+    } };
     // slots
     for (const sl of L.slots) {
       const b = S.bldAt(p, sl.i);
@@ -180,6 +243,13 @@
       for (let k = 0; k + 1 < pts.length; k++) { AS.Gal.line(ctx, pts[k][0] + 1, pts[k][1], pts[k + 1][0] + 1, pts[k + 1][1], 0, 0); AS.Gal.line(ctx, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], col, 0); }
       if (st.rate > 0) flowDots(ctx, pts.slice().reverse(), st.rate, AS.RES[st.res].mark, time, 12);
     }
+    // the shaft "DRILL FOR ME" would dig for the selected machine
+    const sb = sel.bld !== undefined && s.owner === 0 ? S.bldById(p, sel.bld) : null;
+    if (sb && !sb.drill && !G.drag) {
+      const d = S.autoDrill(run, run.factions[0], p, sb);
+      if (d) { const pts = [[PV.bldCenter(L, sb).x, L.gy]].concat(d.path.map(c => PV.cellMid(L, c))); for (let k = 0; k + 1 < pts.length; k++) AS.Gal.line(ctx, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 13, 3, -time * 12); }
+    }
+    labels();
     // the drill being dragged, with its live price
     if (G.drag && G.drag.kind === 'drill' && G.drag.sys === s.id && G.drag.pi === pi) {
       const dr = G.drag, b = S.bldById(p, dr.bld);
@@ -226,6 +296,7 @@
       if (!sl) continue;
       const st = fl.B[b.id], a = art(b.kind, L.full);
       const x = Math.round(sl.cx - a.width / 2), y = L.surfaceY - a.height + 1;
+      if (st.status === 'ok' && L.full) life(ctx, b, x, y, a.width, time, st.rate);
       ctx.drawImage(a, x, y);
       if (st.status === 'nocrew') { ctx.globalAlpha = 0.5; D.rect(ctx, x, y, a.width, a.height, 0); ctx.globalAlpha = 1; }
       // what it makes, status light, level pips

@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — util.js
+/* ATLAS SYNDICATE v8 — util.js
    Seeded PRNG with serialisable state, maths helpers, formatting, guarded storage. */
 (function (AS) {
   'use strict';

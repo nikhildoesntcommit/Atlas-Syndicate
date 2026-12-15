@@ -1,7 +1,8 @@
-/* ATLAS SYNDICATE v7 — sim/combat.js
-   Military power is the sum of your units' scores: space ship 1, destroyer 5, orbital strike cannon 10,
-   times your fuel efficiency. Armies move only along hyperlanes. When one arrives at a hostile system the
-   fight is settled at once: the smaller power is wiped out and the winner keeps the difference.
+/* ATLAS SYNDICATE v8 — sim/combat.js
+   Every unit has an attack and a defence score (see AS.UNITS): an arriving fleet counts its attack, a
+   garrison its defence, both times the owner's fuel efficiency and directives. Armies move only along
+   hyperlanes, at the speed of their slowest unit. When one arrives at a hostile system the fight is settled
+   at once: the smaller side is wiped out and the winner keeps the difference.
    Ties go to the defender (with nothing left). No dice, no odds: the order panel shows the exact result. */
 (function (AS) {
   'use strict';
@@ -9,7 +10,7 @@
   const U = AS.U, C = AS.CONFIG, S = AS.S;
   S.initCombat = () => {};
   /** What fog of war lets you see of a far system: S under 15, M under 40, L 40 and up. */
-  S.sizeBand = v => (v < 15 ? 'S' : v < 40 ? 'M' : 'L');
+  S.sizeBand = v => (v < 20 ? 'S' : v < 80 ? 'M' : v < 250 ? 'L' : 'XL');
 
   /** The result of attackPower hitting sys right now. */
   S.outcome = function (run, attPower, sys) {
@@ -25,10 +26,17 @@
   };
 
   /* ---------- orders ---------- */
-  S.laneTime = function (run, owner, a, b) {
-    const l = S.laneBetween(run, a, b);
-    return (l ? l.len : 60) / C.army.speed;
+  /** A fleet flies as fast as its slowest unit, times its owner's drives. */
+  S.fleetSpeed = function (run, owner, units) {
+    let v = 9;
+    for (const k of AS.UNIT_KEYS) if (units[k] > 0) v = Math.min(v, AS.UNITS[k].speed);
+    return (v === 9 ? 1 : v) * (owner >= 0 ? run.factions[owner].mods.speed : 1);
   };
+  S.laneTime = function (run, owner, a, b, units) {
+    const l = S.laneBetween(run, a, b);
+    return (l ? l.len : 60) / (C.army.speed * (units ? S.fleetSpeed(run, owner, units) : 1));
+  };
+  S.pathTime = function (run, owner, path, units) { let t = 0; for (let i = 0; i + 1 < path.length; i++) t += Math.max(0.5, S.laneTime(run, owner, path[i], path[i + 1], units)); return t; };
   /** Send part of a garrison along lanes. Through own systems only; the last hop may attack. */
   S.sendArmy = function (run, fid, fromId, toId, frac) {
     const from = run.systems[fromId], to = run.systems[toId];
@@ -51,13 +59,27 @@
     return { ok: true, army: a };
   };
 
+  /** Every garrison of a system with no foreign neighbour, sent to one place: the border keeps its guard. */
+  S.rally = function (run, fid, toId) {
+    const to = run.systems[toId];
+    if (!to || to.owner !== fid) return { ok: false, reason: 'notyours' };
+    let n = 0, power = 0;
+    for (const s of run.systems) {
+      if (s.owner !== fid || s === to || S.unitCount(s.gar) <= 0 || S.isBorder(run, s)) continue;
+      const r = S.sendArmy(run, fid, s.id, toId, 1);
+      if (r.ok) { n++; power += S.armyPower(run, r.army); }
+    }
+    return n ? { ok: true, n, power } : { ok: false, reason: 'norally' };
+  };
+  S.isBorder = (run, s) => S.neighbours(run, s.id).some(n => run.systems[n].owner !== s.owner);
+
   /* ---------- movement ---------- */
   S.stepArmies = function (run, dt) {
     for (const a of run.armies.slice()) {
       if (run.armies.indexOf(a) < 0) continue;
       if (a.wait > 0) { a.wait -= dt; if (a.wait <= 0) arrive(run, a); continue; }
       const from = a.path[a.seg], to = a.path[a.seg + 1];
-      const T = Math.max(0.5, S.laneTime(run, a.owner, from, to));
+      const T = Math.max(0.5, S.laneTime(run, a.owner, from, to, a.units));
       a.prog += dt / T;
       if (a.prog < 1) continue;
       a.prog = 1;
@@ -114,30 +136,32 @@
     }
     s.lastBattle = run.t;
     const win = A > D + 1e-9;
-    const Dg = S.garPower(run, s);   // units only: the shield absorbs the first blows and never dies
+    const Dg = S.garDef(run, s);   // units only: the shield absorbs the first blows and never dies
     const lostA = win ? D : A, lostD = win ? Dg : Math.min(Dg, Math.max(0, A - S.shield(run, s)));
     af.stats.lost += lostA; af.stats.killed += lostD;
     if (df) { df.stats.lost += lostD; df.stats.killed += lostA; }
+    const loot = (f, v) => { const m = f && f.mods.salvage ? Math.round(v * f.mods.salvage) : 0; if (m > 0) { f.money += m; f.stats.salvaged = (f.stats.salvaged || 0) + m; run.fx.push({ type: 'salvage', owner: f.id, sys: s.id, money: m }); } };
+    loot(af, lostD); loot(df, lostA);
     run.battleLog.push({ t: Math.round(run.t), sys: s.id, att: a.owner, def: prev, size: Math.round(A + D), att0: Math.round(A), def0: Math.round(D), winner: win ? a.owner : prev, capital: wasCapital, lead });
     if (run.battleLog.length > 400) run.battleLog.shift();
     run.fx.push({ type: 'battle', sys: s.id, owner: a.owner, def: prev, att: A, defP: D, win, size: A + D });
     if (!win) {
       // the defender holds with what is left
-      const eff = S.fuelEff(run, prev);
-      s.gar = S.survivors(s.gar, eff > 0 ? (D - A) / eff : 0);
+      const eff = S.defEff(run, prev);
+      s.gar = S.survivors(s.gar, eff > 0 ? (D - A) / eff : 0, 'def');
       af.stats.failed++; af.lastDefeat = run.t;
       if (df) { df.stats.defended++; df.lastWin = run.t; }
       if (A + D > 40 || prev === 0 || a.owner === 0) S.logMoment(run, (df ? df.short : 'INDEPENDENTS') + ' HELD ' + s.name + ' AGAINST ' + af.short + ' (' + Math.round(D) + ' VS ' + Math.round(A) + ')', prev === 0 ? 'good' : a.owner === 0 ? 'bad' : 'info', prev, true);
       return;
     }
     // capture: the attacker moves in with what is left
-    const eff = S.fuelEff(run, a.owner);
+    const eff = S.attEff(run, a.owner);
     if (df) { df.lastDefeat = run.t; df.stats.systemsLost++; }
     s.lastLost = run.t;
     S.capture(run, s, a.owner, prev);
     if (prev >= 0 && run.stats.leaders[prev]) run.stats.leaders[prev].lost++;   // did the 35% leader lose ground?
     if (run.coalition && prev === run.coalition.target) run.coalition.taken = (run.coalition.taken || 0) + 1;
-    s.gar = S.survivors(a.units, eff > 0 ? (A - D) / eff : 0);
+    s.gar = S.survivors(a.units, eff > 0 ? (A - D) / eff : 0, 'att');
     af.stats.captured++; af.lastWin = run.t;
     run.fx.push({ type: 'captured', sys: s.id, owner: a.owner, prev, size: A + D });
     S.logMoment(run, af.short + ' TOOK ' + s.name + (df ? ' FROM ' + df.short : '') + ' (' + Math.round(A) + ' VS ' + Math.round(D) + ')', a.owner === 0 ? 'good' : prev === 0 ? 'bad' : 'info', a.owner, true);
@@ -148,21 +172,30 @@
     s.owner = newOwner;
     s.lastCaptured = run.t;
     s.captureCount++;
+    s.gov = !!run.factions[newOwner].govAll;
     if (s.capital === prev && prev >= 0) s.capital = -1;
   };
-  /** A capital falls: the faction is out and its remaining systems go to whoever took it (their garrisons disband). */
+  /** A capital falls: the faction is out. Its captor keeps the capital and plunders the treasury; the rest of the
+   *  empire breaks away as independent systems, holding on with part of their garrison: a scramble for everyone. */
   S.eliminate = function (run, loserId, captorId) {
     const L = run.factions[loserId], cap = run.factions[captorId];
     if (!L.alive) return;
+    let freed = 0;
     L.alive = false; L.outAt = run.t; L.outBy = captorId;
     for (const s of run.systems) {
       if (s.owner !== loserId) continue;
-      s.owner = captorId; s.lastCaptured = run.t; s.gar = { ship: 0, destroyer: 0, cannon: 0 };
+      s.owner = -1; s.gov = false;
+      const g = C.game.breakaway, tough = 20 + Math.round(run.t / 60) * 3;
+      for (const k of AS.UNIT_KEYS) s.gar[k] = Math.floor(s.gar[k] * g);
+      if (S.rawDef(s.gar) < tough) S.setGarPower(s.gar, tough);
       if (s.capital === loserId) s.capital = -1;
+      freed++;
     }
+    const loot = Math.round(Math.max(0, L.money) * C.game.plunder);
+    cap.money += loot; L.money -= loot;
     run.armies = run.armies.filter(a => a.owner !== loserId);
     cap.stats.eliminated++;
-    run.fx.push({ type: 'eliminated', owner: loserId, by: captorId });
+    run.fx.push({ type: 'eliminated', owner: loserId, by: captorId, loot, freed });
     S.logMoment(run, L.short + ' ELIMINATED BY ' + cap.short, loserId === 0 ? 'bad' : captorId === 0 ? 'good' : 'mega', captorId, true);
   };
 })(globalThis.AS = globalThis.AS || {});

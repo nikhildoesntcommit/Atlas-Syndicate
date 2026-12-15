@@ -1,11 +1,11 @@
-/* ATLAS SYNDICATE v7 — config.js
+/* ATLAS SYNDICATE v8 — config.js
    Every tunable number, the palette and all game data tables (resources, buildings, upgrades, events,
    factions, difficulty). Classic script: everything hangs off the single global namespace AS. */
 (function (AS) {
   'use strict';
 
-  AS.VERSION = '7.2.0';
-  AS.SAVE_VERSION = 7;
+  AS.VERSION = '8.0.0';
+  AS.SAVE_VERSION = 8;   // v7 saves are upgraded on load (sim/sim.js)
 
   AS.CONFIG = {
     view: { minW: 400, minH: 225 },
@@ -18,7 +18,10 @@
       cycle: 10,             // production, food and fuel settle every cycle (seconds)
       leaderShare: 0.35,     // a coalition forms against anyone holding this share of the galaxy
       endgame: 1080,         // from 18:00 rivals go for each other's capitals, and capital shields fall
-      capitalShield: 25,     // every capital is defended by this much extra power until the endgame
+      capitalShield: 25,     // every capital is defended by this much extra power until the endgame...
+      shieldGrowth: 10,      // ...plus this much for every minute after attacks open
+      breakaway: 0.5,        // when a capital falls, its other systems go independent with this share of their garrison
+      plunder: 0.5,          // and its captor takes this share of the treasury
       histEvery: 10,
     },
     coalition: { duration: 300, cooldown: 30, strikeFirst: 30, strikeEvery: 30, breakShare: 0.27 },
@@ -44,9 +47,15 @@
       starveAfter: 2,        // full missed cycles before workers begin to leave
       starve: 0.25,          // share of unfed workers lost once the grace period is spent
     },
+    /* the market for water, food and fuel: one galaxy-wide price that everybody's trades move.
+       Selling pushes a price down, buying pushes it up, and it drifts back every cycle. Gold never moves. */
+    market: { spread: 0.6, depth: { water: 420, food: 420, fuel: 300 }, recover: 0.07, lo: 0.15, hi: 3 },
+    /* governors run a system's economy for the player, once per cycle */
+    governor: { share: 0.34, reserve: 60, acts: 2 },
+    directives: { at: [180, 540, 900], chest: 130 },
     /* machinery upgrades: every building goes up to level 3; each level adds 50% throughput */
     upgrade: { max: 3, boost: 0.5, price: [1.0, 2.0] },
-    army: { speed: 7 },
+    army: { speed: 5.5 },
     buy: { base: 400, growth: 1.25, perPower: 6 },
     neutral: { core: [55, 80], arm: [[30, 42], [18, 26]] },
     events: { first: 270, every: 240, jitter: 30, warn: 60 },
@@ -60,7 +69,10 @@
     '#2a1d16', '#4a2f20', '#74452a', '#a3612f', '#c98a3e', '#e0b85a', '#f0dfa0', '#3b1a17', //  8-15 umber, rust, ochre, hazard, lamp, oxblood
     '#6e2a20', '#a8402c', '#d06a3a', '#1d2a2a', '#2f4542', '#4f6a60', '#7f9a88', '#1e2433', // 16-23 brick, signal red, orange, slate, verdigris, navy
     '#33405a', '#5b6e8a', '#9fb0c0', '#2e2a1e', '#4f4a2c', '#7d7444', '#b0a46a', '#e8e2cf', // 24-31 blue steel, frost, olive, khaki, sand, bone
+    '#8b9298', '#6b7177', '#dc6a50', '#7d93b3',                                                // 32-35 text only: readable versions of 5, 4, 17 and 25
   ];
+  /** Art colours too dark to read as text on the panels are swapped for these when they are used as ink. */
+  AS.INK = { 4: 33, 5: 32, 17: 34, 25: 35 };
   AS.PAL_KEYS = '0123456789abcdefghijklmnopqrstuv';
   AS.PAL_RGB = AS.PALETTE.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
 
@@ -78,8 +90,8 @@
   AS.STOCK_KEYS = ['money', 'gold', 'water', 'food', 'fuel'];
   AS.STOCK = {
     money: { name: 'MONEY', col: 31, price: 0,
-      use: 'BUYS BUILDINGS, DRILLING, UPGRADES, MILITARY AND SYSTEMS. EARNED BY SELLING ON THE MARKET, PLUS 5 TAX PER SYSTEM EVERY CYCLE.' },
-    gold:  { name: 'GOLD',  col: 13, price: 5,  use: 'MINED BY GOLD MINES. SELL IT ON THE MARKET FOR MONEY.' },
+      use: 'BUYS BUILDINGS, DRILLING, UPGRADES, MILITARY AND SYSTEMS. EARNED BY SELLING ON THE MARKET, PLUS A TAX FROM EVERY SYSTEM EACH CYCLE.' },
+    gold:  { name: 'GOLD',  col: 13, price: 7,  use: 'MINED BY GOLD MINES. SELL IT FOR MONEY: ITS PRICE NEVER FALLS, HOWEVER MUCH YOU SELL.' },
     water: { name: 'WATER', col: 26, price: 2,  use: 'MADE BY WATER PLANTS FROM ICE. GREENHOUSES AND LIVESTOCK FARMS DRINK IT.' },
     food:  { name: 'FOOD',  col: 22, price: 3,  use: 'MADE BY FARMS FROM WATER. YOUR WORKERS EAT IT; A SHORTAGE REDUCES OUTPUT BEFORE WORKERS LEAVE.' },
     fuel:  { name: 'FUEL',  col: 18, price: 4,  use: 'MADE BY REFINERIES FROM CRUDE. YOUR MILITARY BURNS IT; SHORT OF FUEL, IT FIGHTS AT THAT SHARE OF ITS POWER.' },
@@ -92,19 +104,19 @@
      proc: processor, takes raw from conveyors: water plant (1 ice -> 2 water), refinery (1 crude -> 1 fuel).
      farm: takes water from your stock and grows food. No conveyor needed. */
   AS.BLD = {
-    goldmine:  { name: 'GOLD MINE',      short: 'GOLD MINE',  res: 'gold', role: 'ext',  cost: 90,  art: 'mine',
+    goldmine:  { hint: 'DIGS GOLD TO SELL', name: 'GOLD MINE',      short: 'GOLD MINE',  res: 'gold', role: 'ext',  cost: 90,  art: 'mine',
       does: 'DRILL TO GOLD. GOLD GOES STRAIGHT TO YOUR STOCK.' },
-    icedrill:  { name: 'ICE DRILL',      short: 'ICE DRILL',  res: 'ice',  role: 'ext',  cost: 60,  art: 'drill',
+    icedrill:  { hint: 'DIGS ICE FOR A WATER PLANT', name: 'ICE DRILL',      short: 'ICE DRILL',  res: 'ice',  role: 'ext',  cost: 60,  art: 'drill',
       does: 'DRILL TO ICE, THEN CONVEYOR TO A WATER PLANT.' },
-    water:     { name: 'WATER PLANT',    short: 'WATER PLANT', res: 'ice', role: 'proc', cost: 80,  art: 'tank', yield: 2,
+    water:     { hint: '1 ICE > 2 WATER', name: 'WATER PLANT',    short: 'WATER PLANT', res: 'ice', role: 'proc', cost: 80,  art: 'tank', yield: 2,
       does: 'MELTS ICE: 1 ICE = 2 WATER.' },
-    greenhouse:{ name: 'GREENHOUSE',     short: 'GREENHOUSE', res: 'food', role: 'farm', cost: 60,  art: 'agri', water: 2, food: 4,
+    greenhouse:{ hint: '2 WATER > 4 FOOD', name: 'GREENHOUSE',     short: 'GREENHOUSE', res: 'food', role: 'farm', cost: 60,  art: 'agri', water: 2, food: 4,
       does: 'DRINKS 2 WATER, GROWS 4 FOOD PER CYCLE.' },
-    livestock: { name: 'LIVESTOCK FARM', short: 'LIVESTOCK',  res: 'food', role: 'farm', cost: 110, art: 'barn', water: 4, food: 9,
+    livestock: { hint: '4 WATER > 9 FOOD', name: 'LIVESTOCK FARM', short: 'LIVESTOCK',  res: 'food', role: 'farm', cost: 110, art: 'barn', water: 4, food: 9,
       does: 'DRINKS 4 WATER, RAISES 9 FOOD PER CYCLE.' },
-    pump:      { name: 'FUEL PUMP',      short: 'FUEL PUMP',  res: 'fuel', role: 'ext',  cost: 60,  art: 'skimmer',
+    pump:      { hint: 'DIGS CRUDE FOR A REFINERY', name: 'FUEL PUMP',      short: 'FUEL PUMP',  res: 'fuel', role: 'ext',  cost: 60,  art: 'skimmer',
       does: 'DRILL TO CRUDE, THEN CONVEYOR TO A REFINERY.' },
-    refinery:  { name: 'REFINERY',       short: 'REFINERY',   res: 'fuel', role: 'proc', cost: 90,  art: 'fab', yield: 1,
+    refinery:  { hint: '1 CRUDE > 1 FUEL', name: 'REFINERY',       short: 'REFINERY',   res: 'fuel', role: 'proc', cost: 90,  art: 'fab', yield: 1,
       does: 'REFINES CRUDE: 1 CRUDE = 1 FUEL.' },
   };
   AS.BLD_KEYS = ['goldmine', 'icedrill', 'water', 'greenhouse', 'livestock', 'pump', 'refinery'];
@@ -112,14 +124,15 @@
   AS.COSTS = { conveyor: 10, pathway: 80 };
   AS.upgPrice = (kind, lvl) => Math.round(AS.BLD[kind].cost * AS.CONFIG.upgrade.price[Math.max(0, Math.min(1, lvl - 1))]);
 
-  /* ---------- the military shop: power adds up; the bigger side wins and keeps the difference ---------- */
+  /* ---------- the military shop: strengths add up; the bigger side wins and keeps the difference ---------- */
+  /* att counts when the unit attacks, def when it holds a system; a fleet flies at its slowest unit's speed */
   AS.UNITS = {
-    ship:      { name: 'SPACE SHIP',            short: 'SHIPS',      power: 1,  cost: 15,  fuel: 0.02, icon: 'ship',
-      desc: 'POWER 1. CHEAP, FUEL-LIGHT, FINE-GRAINED.' },
-    destroyer: { name: 'DESTROYER',             short: 'DESTROYERS', power: 5,  cost: 70,  fuel: 0.15, icon: 'destroyer',
-      desc: 'POWER 5. GOOD VALUE, MODEST FUEL.' },
-    cannon:    { name: 'ORBITAL STRIKE CANNON', short: 'CANNONS',    power: 10, cost: 130, fuel: 0.4,  icon: 'cannon',
-      desc: 'POWER 10. CHEAPEST PER POWER, HEAVIEST ON FUEL.' },
+    ship:      { name: 'SPACE SHIP',            short: 'SHIPS',      att: 1,  def: 1, speed: 1.6,  cost: 12,  fuel: 0.02, icon: 'ship', role: 'FAST',
+      desc: 'THE ALL-ROUNDER. TWICE AS FAST AS CANNONS: RAID, RESPOND, AND FILL GAPS.' },
+    destroyer: { name: 'DESTROYER',             short: 'DESTROYERS', att: 5,  def: 8, speed: 1,    cost: 75,  fuel: 0.14, icon: 'destroyer', role: 'GUARD',
+      desc: 'THE WALL. CHEAPEST WAY TO HOLD A SYSTEM, MEDIOCRE ON THE ATTACK.' },
+    cannon:    { name: 'ORBITAL STRIKE CANNON', short: 'CANNONS',    att: 12, def: 5, speed: 0.75, cost: 120, fuel: 0.36, icon: 'cannon', role: 'SIEGE',
+      desc: 'THE HAMMER. CHEAPEST WAY TO TAKE A SYSTEM. SLOW, THIRSTY, AND WEAK IF CAUGHT AT HOME.' },
   };
   AS.UNIT_KEYS = ['ship', 'destroyer', 'cannon'];
 
@@ -146,6 +159,32 @@
     'HEMATITE', 'GRIST', 'SLAG', 'KILN', 'RIME', 'SLEET', 'TALLOW', 'MERIDIAN', 'BELLOWS', 'OSSIA', 'NYX', 'SABLE', 'VANTA', 'ORRIN', 'PELL',
     'THRACE', 'CAIRN', 'DREDGE', 'GALLOWAY', 'HALCYON', 'SCORIA', 'ASHFALL', 'FERRUM', 'CLINKER', 'TETHYS', 'VESPER', 'FLOE', 'JOVAN'];
   AS.PLANET_SUFFIX = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+  /* ---------- directives: at 3:00, 9:00 and 15:00 every faction picks one of three (one per branch), for good.
+     mods are read by S.recomputeMods: numbers multiply, the keys in AS.MOD_ADD add up. w = how much an AI likes it. */
+  AS.MOD_ADD = { tax: 1, salvage: 1, shield: 1, keepShield: 1, scan: 1 };
+  AS.BRANCHES = {
+    eco: { name: 'INDUSTRY', col: 13 },
+    mil: { name: 'WAR',      col: 17 },
+    spc: { name: 'STATECRAFT', col: 26 },
+  };
+  AS.DIRECTIVES = {
+    veins:    { branch: 'eco', name: 'DEEP VEINS',       icon: 'gold',  w: 1.3, mods: { extract: 1.3 },            desc: 'EVERY MINE, DRILL AND PUMP DIGS 30% MORE.' },
+    standard: { branch: 'eco', name: 'GOLD STANDARD',    icon: 'money', w: 1.2, mods: { gold: 1.25 },              desc: 'YOUR GOLD SELLS FOR 25% MORE.' },
+    prefab:   { branch: 'eco', name: 'PREFAB YARDS',     icon: 'up',    w: 1.0, mods: { build: 0.75, drill: 0 },   desc: 'BUILDINGS AND UPGRADES COST 25% LESS. DRILLING IS FREE.' },
+    harvest:  { branch: 'eco', name: 'GREEN REVOLUTION', icon: 'food',  w: 0.9, mods: { eat: 0, tax: 14, build: 0.85 }, desc: 'WORKERS FEED THEMSELVES. EVERY SYSTEM EXPORTS $14 OF FOOD PER CYCLE. BUILDINGS COST 15% LESS.' },
+    taxes:    { branch: 'eco', name: 'TAX OFFICE',       icon: 'coin',  w: 0.9, mods: { tax: 22 },                 desc: 'EVERY SYSTEM PAYS $22 MORE TAX PER CYCLE.' },
+    arsenal:  { branch: 'mil', name: 'ARSENAL',          icon: 'cannon', w: 1.2, mods: { unit: 0.76 },             desc: 'ALL MILITARY UNITS COST 24% LESS.' },
+    spear:    { branch: 'mil', name: 'SPEARHEAD',        icon: 'swords', w: 1.2, mods: { att: 1.2 },              desc: 'YOUR FLEETS ATTACK WITH 20% MORE POWER.' },
+    trench:   { branch: 'mil', name: 'ENTRENCHED',       icon: 'shield', w: 1.1, mods: { def: 1.3 },              desc: 'YOUR GARRISONS DEFEND WITH 30% MORE POWER.' },
+    drives:   { branch: 'mil', name: 'ION DRIVES',       icon: 'ship',  w: 0.8, mods: { speed: 1.5, fuel: 0.5 },   desc: 'FLEETS FLY 50% FASTER AND BURN HALF THE FUEL.' },
+    salvage:  { branch: 'mil', name: 'SALVAGE CREWS',    icon: 'wrench', w: 0.9, mods: { salvage: 5 },             desc: 'EARN $5 FOR EVERY POINT OF ENEMY POWER YOU DESTROY.' },
+    shields:  { branch: 'spc', name: 'SHIELD GRID',      icon: 'shield', w: 1.1, mods: { shield: 0.5, keepShield: 1 }, desc: 'ALL YOUR SYSTEMS GET A SHIELD HALF AS STRONG AS A CAPITAL\'S. YOUR OWN CAPITAL\'S NEVER FALLS.' },
+    buyout:   { branch: 'spc', name: 'BUYOUT DESK',      icon: 'board', w: 1.0, mods: { buy: 0.65 },               desc: 'INDEPENDENT SYSTEMS COST 35% LESS TO BUY.' },
+    scanners: { branch: 'spc', name: 'DEEP SCANNERS',    icon: 'clock', w: 0.5, mods: { scan: 1 },                 desc: 'SEE THE EXACT POWER OF EVERY SYSTEM AND EVERY FLEET IN THE GALAXY.' },
+    chest:    { branch: 'spc', name: 'WAR CHEST',        icon: 'money', w: 1.0, mods: {}, chest: true,             desc: 'MONEY, NOW.' },
+  };
+  AS.DIRECTIVE_KEYS = Object.keys(AS.DIRECTIVES);
 
   /* ---------- galaxy events (announced 60 s ahead) ---------- */
   AS.EVENTS = {
@@ -182,6 +221,9 @@
     { id: 'coalition', name: 'COALITION',        desc: 'Fight in a coalition against a leader.' },
     { id: 'eight',     name: 'EIGHT SYSTEMS',    desc: 'Hold 8 systems at once.' },
     { id: 'power200',  name: 'ARMADA',           desc: 'Reach a military power of 200.' },
+    { id: 'directive', name: 'STANDING ORDERS',  desc: 'Hold three directives at once.' },
+    { id: 'governor',  name: 'DELEGATION',       desc: 'Run three systems with governors.' },
+    { id: 'comeback',  name: 'NOT DEAD YET',     desc: 'Win after losing three systems.' },
     { id: 'win',       name: 'GALAXY TAKEN',     desc: 'Win a game.' },
     { id: 'winhard',   name: 'HARD TERMS',       desc: 'Win on Hard.' },
     { id: 'sweep',     name: 'CLEAN SWEEP',      desc: 'Eliminate every rival.' },

@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/galaxy.js
+/* ATLAS SYNDICATE v8 — sim/galaxy.js
    Seeded galaxy: a stylised six-armed spiral of 24 star systems (six core systems, six arms of three).
    The lanes are laid out with rotational symmetry, so every home (an arm tip) is exactly as far from its
    nearest rivals and from the core as every other home: no start is better than another.
@@ -89,8 +89,8 @@
     run.systems.forEach((s, i) => { s.choke = Math.round(between[i] / mx * 100) / 100; });
   };
 
-  /** Independent garrisons: their power as destroyers plus ships. */
-  S.setGarPower = function (g, p) { p = Math.max(0, Math.round(p)); g.cannon = 0; g.destroyer = Math.floor(p / 5); g.ship = p % 5; };
+  /** Independent garrisons: their defence as destroyers plus ships. */
+  S.setGarPower = function (g, p) { const d = AS.UNITS.destroyer.def; p = Math.max(0, Math.round(p)); g.cannon = 0; g.destroyer = Math.floor(p / d); g.ship = p % d; };
 
   /* ---------- graph helpers ---------- */
   S.otherEnd = (run, laneId, sysId) => { const l = run.lanes[laneId]; return l.a === sysId ? l.b : l.a; };

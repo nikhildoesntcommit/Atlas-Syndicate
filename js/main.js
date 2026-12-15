@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — main.js
+/* ATLAS SYNDICATE v8 — main.js
    Boot, the fixed-step loop, render order (galaxy, system or planet view), run lifecycle, autosave,
    URL parameters (?demo, ?seed=, ?code=, ?diff=, ?speed=, ?aidebug), the ?demo camera director and the
    hidden F9 presenter jump to 15:00. */
@@ -188,6 +188,7 @@
           S.step(run, C.sim.step);
           n++; G.acc -= C.sim.step;
           if (run.cycleN !== cyc && G.settings.autoSell) Act.autoSell(run);
+          if (run.cycleN !== cyc && G.settings.autoSupply) Act.autoSupply(run);
           AS.FX.consume(run, true);
           if (run.over) { G.acc = 0; break; }
           if (G.view !== 'galaxy' && run.systems[G.sysId].owner !== 0) { G.view = 'galaxy'; G.sel = null; G.showToast('SYSTEM LOST', 17); }

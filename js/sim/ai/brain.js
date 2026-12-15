@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v7 — sim/ai/brain.js
+/* ATLAS SYNDICATE v8 — sim/ai/brain.js
    The shared decision system every rival uses (and the AI that plays your slot in ?demo / F9 / tests).
 
    Every few seconds a faction:
@@ -12,10 +12,11 @@
    it will run, divided by what it costs. Chains are built exactly as a player builds them: place an
    extractor, drill the cheapest path around barriers, place a processor (here, or on another planet
    through a pathway and its ports when slots run out), connect. Gold is sold as soon as it arrives; food,
-   water and fuel are bought on the market when they are about to run out.
+   water and fuel are bought on the market when they are about to run out. The player's governors
+   (AI.govern) run this same economy code on the systems they are given.
 
    Military: power is deterministic (the bigger side wins and keeps the difference), so the AI simply
-   wants its personality's edge over the defender. Reinforce exposed borders first; stage an attack, hold
+   wants its personality's edge over the defender. It buys destroyers to hold and cannons to take. Reinforce exposed borders first; stage an attack, hold
    massed, then strike. Coalitions: when someone holds 35% of the galaxy, everybody else ignores each other
    and strikes the leader together on a shared clock. From 18:00 rival capitals become the priority. */
 (function (AS) {
@@ -31,12 +32,21 @@
     return { P: AS.PERSONALITIES[f.pers] || AS.PERSONALITIES.balanced, D: AS.DIFFICULTY[(f.ai && f.ai.diff) || run.diff] };
   };
   function note(f, run, what, u) {
+    if (!f.ai) return;
     f.ai.log.push({ t: Math.round(run.t), what, u: Math.round(U.fin(u, 0) * 100) / 100 });
     if (f.ai.log.length > 10) f.ai.log.shift();
   }
-  const BAND = { S: 10, M: 30, L: 70 };
+  const BAND = { S: 12, M: 50, L: 160, XL: 420 };
   /** Power needed to take a defender of `def` with this edge. */
   AI.required = (def, edge) => def * (1 + edge) + 3;
+
+  /** Attack strength a system can send away and still defend itself with `keep` (its shield counts towards that). */
+  function spare(run, s, keep) {
+    const d = S.garDef(run, s);
+    return d > 0 ? S.garPower(run, s) * U.clamp(1 - Math.max(0, keep - S.shield(run, s)) / d, 0, 1) : 0;
+  }
+  /** Units of a stack defend with this much per point of attack. */
+  const defPerAtt = u => { const a = S.rawPower(u); return a > 0 ? S.rawDef(u) / a : 1; };
 
   /* ---------- perception ---------- */
   function perceive(run, f, P, D) {
@@ -54,10 +64,11 @@
       if (co && co.target === o) h += 0.6;
       return h;
     };
-    V.estimate = s => (vis[s.id] ? S.sysPower(run, s) : BAND[S.sizeBand(S.sysPower(run, s))]);
+    V.estimate = s => (vis[s.id] ? S.sysPower(run, s) : BAND[S.sizeBand(S.sysPower(run, s))]);   // what it takes to capture it
+    V.menace = s => (vis[s.id] ? S.garPower(run, s) : BAND[S.sizeBand(S.sysPower(run, s))]);       // what could march out of it
     const own = V.own = run.systems.filter(s => s.owner === f.id);
     const ownIn = {};
-    for (const a of run.armies) if (a.owner === f.id && a.mode === 'move') ownIn[a.dest] = (ownIn[a.dest] || 0) + S.armyPower(run, a);
+    for (const a of run.armies) if (a.owner === f.id && a.mode === 'move') ownIn[a.dest] = (ownIn[a.dest] || 0) + S.rawDef(a.units) * S.defEff(run, f.id);
     const safety = P.safety * D.react * (co && co.target === f.id ? 1.3 : 1);
     const early = run.t < C.game.protect - 60 ? 0 : 1;   // nobody can attack before 4:00
     for (const s of own) {
@@ -66,7 +77,7 @@
         const o = run.systems[n];
         if (o.owner === f.id) continue;
         border = true;
-        if (o.owner >= 0) t += V.host(o.owner) * V.estimate(o) * (vis[o.id] ? 1 : 0.7);
+        if (o.owner >= 0) t += V.host(o.owner) * V.menace(o) * (vis[o.id] ? 1 : 0.7);
       }
       t = t * early + (V.incoming[s.id] || 0) * 1.3;
       V.threat[s.id] = t;
@@ -77,7 +88,7 @@
       const want = Math.max(t * safety * (s.capital === f.id ? 1.25 : 1), base);
       V.deficit[s.id] = Math.max(0, want - def);
       V.keep[s.id] = Math.max(early ? P.minGar : 0, want * 0.9);
-      V.excess[s.id] = Math.max(0, S.garPower(run, s) - Math.max(0, V.keep[s.id] - S.shield(run, s)));
+      V.excess[s.id] = spare(run, s, V.keep[s.id]);
     }
     return V;
   }
@@ -85,14 +96,17 @@
   /* ---------- economy: what each stock is worth to this faction right now (in money) ---------- */
   function values(run, f, fc) {
     const urg = (have, use, floor) => U.clamp((use * 14 + floor - have) / (use * 14 + floor), 0, 1);
-    const food = 3 * (1 + 2.5 * urg(f.food, Math.max(0.5, fc.food.out), 30) + (fc.food.net < 0 ? 1.5 : 0));
+    // a surplus is worth what it sells for; a shortage is worth what it would cost to buy, and then some
+    const glut = r => U.clamp(1 - Math.max(0, fc[r].net) / (C.market.depth[r] * C.market.recover * 0.6), 0.25, 1), sell = r => S.sellPrice(run, r, f) * glut(r);
+    const food = sell('food') + S.price(run, 'food') * (0.35 + 1.6 * urg(f.food, Math.max(0.5, fc.food.out), 30) + (fc.food.net < 0 ? 1 : 0));
+    const war = run.t > C.game.protect - 90 ? 1 : 0.4;
     return {
       money: 1,
-      gold: S.price(run, 'gold'),
-      water: 2 * (1 + (fc.farmWater > 0 ? 1.5 * urg(f.water, Math.max(0.5, fc.water.out), 20) : 0) + (fc.food.net < 1 ? 1 : 0)),
+      gold: S.sellPrice(run, 'gold', f),
+      water: sell('water') + S.price(run, 'water') * (0.2 + (fc.farmWater > 0 ? 1.5 * urg(f.water, Math.max(0.5, fc.water.out), 20) : 0) + (fc.food.net < 1 ? 1.2 : 0)),
       food,
-      fuel: 4 * (0.6 + 2 * urg(f.fuel, Math.max(0.3, fc.fuel.out), 30) + (fc.fuel.net < 0 ? 1 : 0)),
-      crew: E.crew * E.eat * food,    // what one building's workers eat per cycle, in money
+      fuel: sell('fuel') + S.price(run, 'fuel') * war * (1.2 * urg(f.fuel, Math.max(0.3, fc.fuel.out), 30) + (fc.fuel.net < 0 ? 1 : 0)),
+      crew: E.crew * S.eatRate(f) * food,    // what one building's workers eat per cycle, in money
     };
   }
   const freeSlots = (f, p) => { const n = S.slotCount(p, f), used = new Set(p.blds.map(b => b.slot)); const out = []; for (let i = 0; i < n; i++) if (!used.has(i)) out.push(i); return out; };
@@ -113,7 +127,7 @@
         if (!best) continue;
         const rate = Math.min(dep.amount, S.extRate(f, dep));
         const runs = Math.min(horizon, dep.amount / Math.max(0.1, rate));
-        const base = AS.BLD[ext].cost + best.cost;
+        const base = S.bldCost(ext, f) + best.cost, procCost = proc ? S.bldCost(proc, f) : 0;
         const opts = [];
         if (!proc) opts.push({ gain: rate * val.gold - val.crew, cost: base, steps: [], where: p.name });   // the gold mine: no processor
         else {
@@ -125,7 +139,7 @@
           }
           // (b) a new processor in another free slot here
           const other = free.filter(x => x !== best.slot);
-          if (other.length) opts.push({ gain: unit(Math.min(rate, E_CAP()), null, p) - 2 * val.crew, cost: base + AS.COSTS.conveyor + AS.BLD[proc].cost, steps: [['newProc', pi, other[0]], ['connectB', pi, 'Q']], where: p.name });
+          if (other.length) opts.push({ gain: unit(Math.min(rate, E_CAP()), null, p) - 2 * val.crew, cost: base + AS.COSTS.conveyor + procCost, steps: [['newProc', pi, other[0]], ['connectB', pi, 'Q']], where: p.name });
           // (c) through a pathway to another planet that has room (existing pathway, or a new one)
           s.planets.forEach((q, qi) => {
             if (qi === pi) return;
@@ -147,7 +161,7 @@
             // a processor already there with room, or a new one in a free slot
             const qFree = freeSlots(f, q);
             const existing = q.blds.find(b => b.kind === proc && fl.B[b.id].staffed && E_CAP(b) - fl.B[b.id].input > 1);
-            const qc = existing ? AS.COSTS.conveyor * 2 : qFree.length ? AS.BLD[proc].cost + AS.COSTS.conveyor * 2 : null;
+            const qc = existing ? AS.COSTS.conveyor * 2 : qFree.length ? procCost + AS.COSTS.conveyor * 2 : null;
             if (qc === null) return;
             const steps = [];
             if (!pw) steps.push(['pathway', pi, qi]);
@@ -176,8 +190,8 @@
     for (const kind of ['greenhouse', 'livestock']) {
       const B = AS.BLD[kind];
       if (waterSpare < B.water * 0.8) continue;
-      const gain = B.food * bestBonus * val.food - B.water * val.water - val.crew;
-      out.push({ u: gain * Math.min(horizon, 24) / B.cost, cost: B.cost, sys: s.id, label: B.name + ' ON ' + s.planets[bestP].name, steps: [['newK', bestP, slot, kind]] });
+      const gain = B.food * bestBonus * f.mods.farm * val.food - B.water * val.water - val.crew, cost = S.bldCost(kind, f);
+      out.push({ u: gain * Math.min(horizon, 24) / cost, cost, sys: s.id, label: B.name + ' ON ' + s.planets[bestP].name, steps: [['newK', bestP, slot, kind]] });
     }
     return out;
   }
@@ -190,7 +204,7 @@
       for (const b of p.blds) {
         const st = fl.B[b.id], B = AS.BLD[b.kind];
         if ((b.lvl || 1) >= C.upgrade.max || !st.staffed || st.status !== 'ok') continue;
-        const price = AS.upgPrice(b.kind, b.lvl || 1), step = C.upgrade.boost / S.lvlMult(b);
+        const price = S.upgCost(b.kind, b.lvl || 1, f), step = C.upgrade.boost / S.lvlMult(b);
         let gain = 0, runs = horizon;
         if (B.role === 'ext' && !AS.RES[B.res].proc) { const d = p.deposits[b.drill.dep]; gain = st.rate * step * val.gold; runs = Math.min(horizon, d.amount / Math.max(0.1, st.rate * (1 + step))); }
         else if (B.role === 'proc' && blocked[b.id]) gain = Math.min(blocked[b.id], E.procCap * C.upgrade.boost) * B.yield * S.procBonus(p, b.kind) * val[AS.RES[B.res].out];
@@ -203,19 +217,19 @@
   }
   /** Extractors that are drilled but blocked: connect them (cheap, immediate payoff); clear dead weight. */
   function fixCandidates(run, f, s, fl) {
-    const out = [];
+    const out = [], mem = f.ai || (f.gov = f.gov || {});
+    if (!mem.idle) mem.idle = {};
     s.planets.forEach((p, pi) => {
       for (const b of p.blds) {
         const st0 = fl.B[b.id];
         const idleKey = s.id + ':' + b.id;
-        if (!f.ai.idle) f.ai.idle = {};
-        if (st0.status !== 'idle' && st0.status !== 'blocked') { delete f.ai.idle[idleKey]; continue; }
-        if (f.ai.idle[idleKey] === undefined) f.ai.idle[idleKey] = run.t;
+        if (st0.status !== 'idle' && st0.status !== 'blocked') { delete mem.idle[idleKey]; continue; }
+        if (mem.idle[idleKey] === undefined) mem.idle[idleKey] = run.t;
         if (st0.role === 'ext') {   // an extractor that nothing could fix for 2.5 minutes is taken down
-          if (run.t - f.ai.idle[idleKey] > 150) out.push({ u: 1.1, cost: 0, sys: s.id, label: 'CLEAR STUCK ' + AS.BLD[b.kind].name, steps: [['demolish', pi, b.id]] });
+          if (run.t - mem.idle[idleKey] > 150) out.push({ u: 1.1, cost: 0, sys: s.id, label: 'CLEAR STUCK ' + AS.BLD[b.kind].name, steps: [['demolish', pi, b.id]] });
           continue;
         }
-        if (st0.role === 'proc' && run.t - f.ai.idle[idleKey] > 120 && !Object.keys(p.portIn).some(k => p.portIn[k].b === b.id))
+        if (st0.role === 'proc' && run.t - mem.idle[idleKey] > 120 && !Object.keys(p.portIn).some(k => p.portIn[k].b === b.id))
           out.push({ u: 1.2, cost: 0, sys: s.id, label: 'CLEAR IDLE ' + AS.BLD[b.kind].name, steps: [['demolish', pi, b.id]] });
       }
       for (const b of p.blds) {
@@ -238,7 +252,7 @@
         if (b.out) {   // feeding a processor that is full: move the conveyor to one with room
           if (st.status === 'idle' && b.out.b !== undefined && q) out.push({ u: 4, cost: AS.COSTS.conveyor, sys: s.id, label: 'RECONNECT ' + AS.BLD[b.kind].name, steps: [['disconnect', pi, b.id], ['connectB', pi, q.id]], bld: b.id });
           else if (st.status === 'idle' && b.out.b !== undefined && freeSlots(f, p).length) {
-            out.push({ u: 2.5, cost: AS.BLD[R.proc].cost + AS.COSTS.conveyor, sys: s.id, label: 'SECOND ' + AS.BLD[R.proc].name + ' FOR ' + AS.BLD[b.kind].name, steps: [['newK', pi, freeSlots(f, p)[0], R.proc], ['disconnect', pi, b.id], ['connectB', pi, 'Q']], bld: b.id });
+            out.push({ u: 2.5, cost: S.bldCost(R.proc, f) + AS.COSTS.conveyor, sys: s.id, label: 'SECOND ' + AS.BLD[R.proc].name + ' FOR ' + AS.BLD[b.kind].name, steps: [['newK', pi, freeSlots(f, p)[0], R.proc], ['disconnect', pi, b.id], ['connectB', pi, 'Q']], bld: b.id });
           }
           continue;
         }
@@ -276,17 +290,10 @@
   /** The market: gold is always sold; food, water and fuel are topped up before they run out. */
   function trade(run, f, fc) {
     if (f.gold >= 1) S.act(run, f.id, 'trade', { res: 'gold', qty: -Math.floor(f.gold) });
-    const topUp = (res, cycles, cap) => {
-      const need = Math.ceil(Math.max(0, -fc[res].net * cycles - f[res]));
-      const can = Math.floor(Math.max(0, f.money - 40) * cap / S.price(run, res));
-      const n = Math.min(need, can);
-      if (n >= 1 && S.act(run, f.id, 'trade', { res, qty: n }).ok) note(f, run, 'BUY ' + n + ' ' + AS.STOCK[res].name, n / 10);
-    };
-    if (fc.food.net < 0 && f.food < -fc.food.net * 3) topUp('food', 5, 0.6);
-    if (fc.fuel.net < 0 && (f.fuelEff < 1 || f.fuel < -fc.fuel.net * 3)) topUp('fuel', 5, 0.4);
-    if (fc.farmWater > 0 && fc.water.net < 0 && f.water < -fc.water.net * 2) topUp('water', 3, 0.3);
+    const got = S.autoSupply(run, f, fc, 40);
+    for (const res in got) note(f, run, 'BUY ' + got[res] + ' ' + AS.STOCK[res].name, got[res] / 10);
     // surpluses nobody needs go to market
-    const sellOver = (res, keep) => { const n = Math.floor(f[res] - keep); if (n >= 5) S.act(run, f.id, 'trade', { res, qty: -n }); };
+    const sellOver = (res, keep) => { const n = Math.min(Math.floor(f[res] - keep), Math.round(C.market.depth[res] * 0.12)); if (n >= 5 && run.market[res] > 0.55) S.act(run, f.id, 'trade', { res, qty: -n }); };   // a little at a time: dumping wrecks the price
     sellOver('food', 120 + Math.max(0, fc.food.out) * 12);
     sellOver('water', 60 + Math.max(0, fc.water.out) * 10);
     sellOver('fuel', 150 + Math.max(0, fc.fuel.out) * 15);
@@ -296,16 +303,7 @@
     budget = Math.min(budget, f.money - 30);
     const val = values(run, f, fc);
     const horizon = Math.min(36, Math.max(4, (C.game.length - run.t) / C.game.cycle));
-    const opts = [];
-    for (const s of V.own) {
-      const fl = S.sysFlow(run, s);
-      for (const c of fixCandidates(run, f, s, fl)) opts.push(Object.assign(c, { go: () => runSteps(run, f, c) }));
-      for (const c of chainCandidates(run, f, s, fl, val, horizon).concat(farmCandidates(run, f, s, fc, val, horizon), upgradeCandidates(run, f, s, fl, fc, val, horizon))) {
-        c.u *= P.econ * (1 + (D.pick || 0) * (run.rng() - 0.5));
-        opts.push(Object.assign(c, { go: () => runSteps(run, f, c) }));
-      }
-    }
-    opts.sort((a, b) => b.u - a.u);
+    const opts = options(run, f, V.own, fc, val, horizon, () => P.econ * (1 + (D.pick || 0) * (run.rng() - 0.5)));
     let n = 0;
     f.ai.saving = false;
     for (const o of opts) {
@@ -317,6 +315,40 @@
     }
     return budget;
   }
+  /** Everything worth building in these systems, best first. */
+  function options(run, f, systems, fc, val, horizon, weight) {
+    const opts = [];
+    for (const s of systems) {
+      const fl = S.sysFlow(run, s);
+      for (const c of fixCandidates(run, f, s, fl)) opts.push(Object.assign(c, { go: () => runSteps(run, f, c) }));
+      for (const c of chainCandidates(run, f, s, fl, val, horizon).concat(farmCandidates(run, f, s, fc, val, horizon), upgradeCandidates(run, f, s, fl, fc, val, horizon))) {
+        c.u *= weight();
+        opts.push(Object.assign(c, { go: () => runSteps(run, f, c) }));
+      }
+    }
+    return opts.sort((a, b) => b.u - a.u);
+  }
+  /** The player's governors: once per cycle, spend up to a share of the treasury on the best-paying work in governed systems. */
+  AI.govern = function (run, f) {
+    const gs = run.systems.filter(s => s.owner === f.id && s.gov);
+    if (!gs.length) return 0;
+    const G0 = C.governor, fx0 = run.fx.length, fc = S.forecast(run, f);
+    const horizon = Math.min(30, Math.max(0, (C.game.length - run.t) / C.game.cycle));
+    let budget = Math.min(f.money * G0.share, f.money - G0.reserve), n = 0;
+    for (const o of options(run, f, gs, fc, values(run, f, fc), horizon, () => 1)) {
+      if (n >= G0.acts + Math.floor(gs.length / 4) || o.u < 1.15) break;
+      if (o.cost > budget) continue;
+      const before = f.money;
+      if (o.go()) { n++; budget -= before - f.money; f.stats.governed = (f.stats.governed || 0) + 1; }
+    }
+    for (let i = fx0; i < run.fx.length; i++) run.fx[i].auto = true;   // quiet: no toasts for a governor's work
+    return n;
+  };
+  /** The single best next job in one system, for the player's hints: {label, cost, u, go} or null. */
+  AI.suggest = function (run, f, s) {
+    const fc = S.forecast(run, f);
+    return options(run, f, [s], fc, values(run, f, fc), Math.min(30, (C.game.length - run.t) / C.game.cycle), () => 1).find(o => o.u >= 1) || null;
+  };
 
   /* ---------- military ---------- */
   function targetValue(run, f, x) {
@@ -398,18 +430,21 @@
     if (gs <= 0 || power <= 0) return false;
     return S.act(run, f.id, 'move', { from: from.id, to: to.id, frac: U.clamp(power / gs, 0.05, 1) }).ok;
   }
-  /** Buy about `power` worth of units at sys, within budget: cannons when fuel allows, else destroyers; ships fill the rest. */
-  function buyPower(run, f, P, fc, sys, power, budget, why) {
-    if (power < 1 || budget < AS.UNITS.ship.cost) return 0;
-    const fuelOk = fc.fuel.net >= 0.3 || f.fuel > 40 + fc.fuel.out * 10;
-    const big = fuelOk && P.heavy >= 0.6 ? 'cannon' : 'destroyer';
+  /** Buy about `power` worth of attack (use = 'att') or defence (use = 'def') at sys, within budget: cannons to take,
+   *  destroyers to hold, ships to fill the rest. Quick raiders, and anyone short of fuel, attack with more ships. */
+  function buyPower(run, f, P, fc, sys, power, budget, why, use) {
+    use = use || 'def';
+    const cost = k => S.unitCost(run, k, f), eff = Math.max(0.3, use === 'att' ? S.attEff(run, f.id) : S.defEff(run, f.id));
+    if (power < 1 || budget < cost('ship')) return 0;
+    const fuelOk = fc.fuel.net >= 0.3 || f.fuel > 40 + fc.fuel.out * 8;
+    const big = use === 'def' ? 'destroyer' : 'cannon';
     let spent = 0;
-    const want = Math.ceil(power);
-    const nBig = Math.min(Math.floor(want / AS.UNITS[big].power), Math.floor(budget / S.unitCost(run, big)));
-    if (nBig > 0 && S.act(run, f.id, 'units', { sys: sys.id, kind: big, n: Math.min(50, nBig) }).ok) spent += S.unitCost(run, big) * Math.min(50, nBig);
-    const rest = Math.min(want - nBig * AS.UNITS[big].power, Math.floor((budget - spent) / S.unitCost(run, 'ship')));
-    if (rest > 0 && S.act(run, f.id, 'units', { sys: sys.id, kind: 'ship', n: Math.min(50, rest) }).ok) spent += S.unitCost(run, 'ship') * Math.min(50, rest);
-    if (spent) note(f, run, 'BUY ' + Math.round(power) + ' POWER AT ' + sys.name + (why ? ' (' + why + ')' : ''), power / 10);
+    const want = Math.ceil(power / eff), share = use === 'att' && (P.heavy < 0.5 || !fuelOk) ? 0.5 : 1;
+    const nBig = Math.min(999, Math.floor(want * share / AS.UNITS[big][use]), Math.floor(budget / cost(big)));
+    if (nBig > 0 && S.act(run, f.id, 'units', { sys: sys.id, kind: big, n: nBig }).ok) spent += cost(big) * nBig;
+    const rest = Math.min(999, want - Math.max(0, nBig) * AS.UNITS[big][use], Math.floor((budget - spent) / cost('ship')));
+    if (rest > 0 && S.act(run, f.id, 'units', { sys: sys.id, kind: 'ship', n: rest }).ok) spent += cost('ship') * rest;
+    if (spent) note(f, run, 'BUY ' + Math.round(power) + (use === 'att' ? ' ATTACK' : ' DEFENCE') + ' AT ' + sys.name + (why ? ' (' + why + ')' : ''), power / 10);
     return spent;
   }
   function military(run, f, V, P, D, fc, budget) {
@@ -422,14 +457,14 @@
       const donors = V.own.filter(s => s !== d && V.excess[s.id] >= 3 && run.hops[s.id][d.id] <= 3).sort((a, b) => run.hops[a.id][d.id] - run.hops[b.id][d.id] || V.excess[b.id] - V.excess[a.id]);
       for (const s of donors) {
         if (need <= 0 || moves >= 3) break;
-        const amt = Math.min(V.excess[s.id], need * 1.1);
+        const r = defPerAtt(s.gar), amt = Math.min(V.excess[s.id], need * 1.1 / r);
         if (amt < 2) continue;
-        if (S.path(run, s.id, d.id, f.id) && sendFrom(run, f, s, d, amt)) { V.excess[s.id] -= amt; need -= amt; moves++; note(f, run, 'REINFORCE ' + d.name, V.deficit[d.id] / 10); }
+        if (S.path(run, s.id, d.id, f.id) && sendFrom(run, f, s, d, amt)) { V.excess[s.id] -= amt; need -= amt * r; moves++; note(f, run, 'REINFORCE ' + d.name, V.deficit[d.id] / 10); }
       }
       if (need > 2) {
-        const spend = buyPower(run, f, P, fc, d, need * 1.1, Math.max(0, budget) * (V.incoming[d.id] ? 0.95 : 0.6), 'DEFENCE');
+        const spend = buyPower(run, f, P, fc, d, need * 1.1, Math.max(0, budget) * (V.incoming[d.id] ? 0.95 : 0.6), 'DEFENCE', 'def');
         budget -= spend;
-        if (spend) need = Math.max(0, need - spend / 11);
+        if (spend) need = Math.max(0, need - spend / 10);
       }
       if (need > 4) exposed += need;
     }
@@ -484,9 +519,9 @@
       if (src.indexOf(stage) < 0 && stage.owner === f.id) src.unshift(stage);
       let avail = src.reduce((a, s) => a + (V.excess[s.id] || 0), 0);
       if (avail < pl.need && run.t >= C.game.protect - 20) {   // top the staging system up from the shop
-        const spend = buyPower(run, f, P, fc, stage, pl.need - avail + 1, milBudget, 'FOR ' + x.name);
+        const spend = buyPower(run, f, P, fc, stage, pl.need - avail + 1, milBudget, 'FOR ' + x.name, 'att');
         budget -= spend;
-        if (spend) { V.excess[stage.id] = Math.max(0, S.garPower(run, stage) - Math.max(0, V.keep[stage.id] - S.shield(run, stage))); avail = src.reduce((a, s) => a + (V.excess[s.id] || 0), 0); }
+        if (spend) { V.excess[stage.id] = spare(run, stage, V.keep[stage.id]); avail = src.reduce((a, s) => a + (V.excess[s.id] || 0), 0); }
       }
       pl.have = Math.round(avail);
       if (avail >= pl.need && run.t >= C.game.protect) {
@@ -511,9 +546,9 @@
     } else {
       // no plan: keep a standing guard on the most threatened border, sized to the threat; money piling up goes to the border too
       const rich = Math.max(0, f.money - 900) * P.army * 0.5;
-      if (rich > 100 && run.t >= C.game.protect - 30) { const at = V.own.filter(s => V.border[s.id]).sort((a, b) => V.threat[b.id] - V.threat[a.id])[0] || run.systems[f.capital]; if (at && at.owner === f.id) budget -= buyPower(run, f, P, fc, at, rich / 11, rich, 'SURPLUS'); }
+      if (rich > 100 && run.t >= C.game.protect - 30) { const at = V.own.filter(s => V.border[s.id]).sort((a, b) => V.threat[b.id] - V.threat[a.id])[0] || run.systems[f.capital]; if (at && at.owner === f.id) budget -= buyPower(run, f, P, fc, at, rich / 11, rich, 'SURPLUS', P.aggr >= 1 ? 'att' : 'def'); }
       const bord = V.own.filter(s => V.border[s.id]).sort((a, b) => V.threat[b.id] - V.threat[a.id])[0];
-      if (bord && V.threat[bord.id] > 0) budget -= buyPower(run, f, P, fc, bord, Math.max(0, V.threat[bord.id] * P.safety * 0.6 - S.sysPower(run, bord)), milBudget * 0.5, 'GUARD');
+      if (bord && V.threat[bord.id] > 0) budget -= buyPower(run, f, P, fc, bord, Math.max(0, V.threat[bord.id] * P.safety * 0.6 - S.sysPower(run, bord)), milBudget * 0.5, 'GUARD', 'def');
       const borders = V.own.filter(s => V.border[s.id]).sort((a, b) => V.threat[b.id] - V.threat[a.id]);
       if (borders.length) for (const s of V.own) {
         if (moves >= 2) break;
@@ -525,8 +560,25 @@
   }
 
   /* ---------- the think ---------- */
+  /** Pick the directive this personality likes best out of the three on offer. */
+  function chooseDirective(run, f, P) {
+    while (S.directivesDue(run, f)) {
+      let best = null, bs = -1;
+      for (const id of S.directiveOffer(run, f)) {
+        const d = AS.DIRECTIVES[id], like = { eco: P.econ * (run.t < 600 ? 1.15 : 0.8), mil: 0.6 + P.army * 0.6 + (run.t > 480 ? 0.25 : 0), spc: 0.95 }[d.branch];
+        let s = d.w * like * (0.85 + 0.3 * run.rng());
+        if (id === 'trench' || id === 'shields') s *= P.safety;
+        if (id === 'spear') s *= P.aggr;
+        if (id === 'buyout') s *= 0.5 + P.buy * 0.7;
+        if (s > bs) { bs = s; best = id; }
+      }
+      if (!best || !S.act(run, f.id, 'directive', { id: best }).ok) return;
+      note(f, run, 'DIRECTIVE ' + AS.DIRECTIVES[best].name, bs);
+    }
+  }
   AI.think = function (run, f) {
     const { P, D } = AI.params(run, f);
+    chooseDirective(run, f, P);
     f.ai.next = run.t + D.think * (0.85 + 0.3 * run.rng());
     f.ai.thinks++;
     const V = perceive(run, f, P, D);

@@ -1,4 +1,4 @@
-/* ATLAS SYNDICATE v5 — the page is just a black stage for one integer-scaled pixel canvas. */
+/* ATLAS SYNDICATE v8 — the page is just a black stage for one integer-scaled pixel canvas. */
 html, body {
   margin: 0;
   height: 100%;
@@ -29,4 +29,17 @@ body { display: flex; align-items: center; justify-content: center; }
   opacity: 0;
   font-size: 16px;
 }
+/* a phone held upright is too narrow for the map: ask for a turn */
+#turn { display: none; }
+@media (orientation: portrait) and (max-width: 560px) {
+  #screen { display: none; }
+  #turn {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+    padding: 24px; color: #c9c6bb; font: 700 15px/1.5 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.06em; text-align: center; text-transform: uppercase;
+  }
+  #turn b { color: #e6b84f; font-size: 22px; letter-spacing: 0.12em; }
+  #turn i { width: 42px; height: 74px; border: 4px solid #e6b84f; box-shadow: inset 0 -8px 0 #3a3f45; animation: turn 2.4s steps(6) infinite; }
+}
+@keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #turn i { animation: none; transform: rotate(-90deg); } }
 .noscript { color: #c9c6bb; font: 16px monospace; }
